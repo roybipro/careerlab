@@ -2,7 +2,18 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, false
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TimestampMixin, str_enum
@@ -32,8 +43,15 @@ class JobInterview(TimestampMixin, Base):
 
     __tablename__ = "job_interviews"
     __table_args__ = (
-        Index("ix_job_interviews_user_job", "user_id", "job_id"),
+        Index("ix_job_interviews_job_user", "job_id", "user_id"),
         Index("ix_job_interviews_user_scheduled", "user_id", "scheduled_at"),
+        CheckConstraint(
+            "rating IS NULL OR rating BETWEEN 1 AND 5", name="ck_job_interviews_rating"
+        ),
+        CheckConstraint(
+            "duration_minutes IS NULL OR duration_minutes BETWEEN 5 AND 1440",
+            name="ck_job_interviews_duration",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

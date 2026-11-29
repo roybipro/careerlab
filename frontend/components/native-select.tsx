@@ -20,8 +20,10 @@ type NativeSelectProps = Omit<ComponentProps<"select">, "id"> & {
  * A styled native <select>: keyboard and touch work out of the box, and it works with
  * `register()` and with controlled `value`/`onChange` alike.
  */
-export function NativeSelect({ icon: Icon, label, options, placeholder, error, hideLabel, className, ...props }: NativeSelectProps) {
+export function NativeSelect({ icon: Icon, label, options, placeholder, error, hideLabel, className, "aria-describedby": ariaDescribedBy, ...props }: NativeSelectProps) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const describedBy = [ariaDescribedBy, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
@@ -32,6 +34,7 @@ export function NativeSelect({ icon: Icon, label, options, placeholder, error, h
         <select
           id={id}
           aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
           className={cn(
             "h-10 w-full appearance-none rounded-lg border border-input bg-field pr-8 pl-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:h-9 [&>option]:bg-popover [&>option]:text-popover-foreground",
             Icon && "pl-8",
@@ -48,7 +51,11 @@ export function NativeSelect({ icon: Icon, label, options, placeholder, error, h
         </select>
         <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       </div>
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <p id={errorId} className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

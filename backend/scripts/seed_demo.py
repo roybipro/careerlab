@@ -48,6 +48,9 @@ from app.modules.contacts import service as contacts_service  # noqa: E402
 from app.modules.contacts.models import ContactType  # noqa: E402
 from app.modules.contacts.schemas import ContactCreate, ContactLinkIn  # noqa: E402
 from app.modules.entity_types import EntityType, LinkableType  # noqa: E402
+from app.modules.interviews import service as interviews_service  # noqa: E402
+from app.modules.interviews.models import InterviewOutcome, InterviewType  # noqa: E402
+from app.modules.interviews.schemas import InterviewCreate  # noqa: E402
 from app.modules.jobs import service as jobs_service  # noqa: E402
 from app.modules.jobs.models import (  # noqa: E402
     EmploymentType,
@@ -274,7 +277,7 @@ def seed(db: Session, password: str, today: date) -> User:
         ),
         [JobStatus.preparing, JobStatus.applied],
     )
-    job(
+    copperleaf = job(
         JobCreate(
             company_name="Copperleaf Robotics",
             position_title="Software Engineer, Perception",
@@ -286,6 +289,25 @@ def seed(db: Session, password: str, today: date) -> User:
             application_date=d(-130),
         ),
         [JobStatus.preparing],
+    )
+    job(
+        JobCreate(
+            company_name="Kestrel Cloud Services",
+            position_title="Junior Backend Developer",
+            company_website="https://kestrel-cloud.example",
+            location="Remote (Europe)",
+            job_type=JobType.remote,
+            employment_type=EmploymentType.full_time,
+            salary_min=44000,
+            salary_max=52000,
+            salary_currency="EUR",
+            pay_period=PayPeriod.yearly,
+            source=JobSource.linkedin,
+            priority=Priority.medium,
+            resume_version="Software v5",
+            application_date=d(-19),
+        ),
+        [JobStatus.preparing, JobStatus.applied],
     )
     job(
         JobCreate(
@@ -365,6 +387,120 @@ def seed(db: Session, password: str, today: date) -> User:
             visa_sponsorship=VisaSponsorship.yes,
             priority=Priority.medium,
             deadline=d(20),
+        ),
+    )
+
+    # --- Interview rounds -------------------------------------------------------------
+
+    def interview(job_id: uuid.UUID, create: InterviewCreate) -> None:
+        interviews_service.create_interview(db, user, job_id, create)
+
+    interview(
+        fernwood,
+        InterviewCreate(
+            title="Recruiter phone screen",
+            interview_type=InterviewType.phone_screen,
+            scheduled_at=_at(d(-5), 11),
+            duration_minutes=25,
+            interviewers="Mara Okonkwo-Reyes",
+            outcome=InterviewOutcome.passed,
+            rating=4,
+            questions="Background with SQL reporting, salary expectations, notice period.",
+            notes="Warm conversation; Mara moved me straight to the take-home SQL task.",
+            thank_you_sent=True,
+        ),
+    )
+    interview(
+        fernwood,
+        InterviewCreate(
+            title="Data analyst video interview",
+            interview_type=InterviewType.video,
+            scheduled_at=_at(d(2), 14),
+            duration_minutes=45,
+            location="https://meet.fernwood-analytics.example/analyst-panel",
+            interviewers="Lukas Meyer, Sofia Chen",
+            outcome=InterviewOutcome.pending,
+            notes="Walk through one retail dashboard and discuss the take-home SQL write-up.",
+        ),
+    )
+    interview(
+        quillstone,
+        InterviewCreate(
+            title="Technical screen: API & database design",
+            interview_type=InterviewType.technical,
+            scheduled_at=_at(d(-7), 15),
+            duration_minutes=45,
+            location="https://video.quillstone-systems.example/screen",
+            interviewers="Jonas Ekwall",
+            outcome=InterviewOutcome.passed,
+            rating=5,
+            questions=(
+                "How do you structure REST endpoints for bulk updates? How do you test "
+                "migrations and rollbacks?"
+            ),
+            notes="Good discussion on PostgreSQL transactions and pytest fixtures.",
+            thank_you_sent=True,
+        ),
+    )
+    interview(
+        quillstone,
+        InterviewCreate(
+            title="Backend pairing session",
+            interview_type=InterviewType.technical,
+            scheduled_at=_at(d(6), 10),
+            duration_minutes=60,
+            location="https://video.quillstone-systems.example/pairing",
+            interviewers="Jonas Ekwall, Nadia Koster",
+            outcome=InterviewOutcome.pending,
+            notes="Live FastAPI and SQLAlchemy pairing exercise.",
+        ),
+    )
+    interview(
+        tidewater,
+        InterviewCreate(
+            title="Recruiter intro call",
+            interview_type=InterviewType.phone_screen,
+            scheduled_at=_at(d(-26), 10),
+            duration_minutes=30,
+            interviewers="Clara Bergstrom",
+            outcome=InterviewOutcome.passed,
+            rating=4,
+            questions="Motivation for ML engineering, PyTorch and production pipeline experience.",
+            thank_you_sent=True,
+        ),
+    )
+    interview(
+        tidewater,
+        InterviewCreate(
+            title="ML system design & case study",
+            interview_type=InterviewType.case_study,
+            scheduled_at=_at(d(-19), 13),
+            duration_minutes=60,
+            location="https://meet.tidewater-labs.example/ml-case",
+            interviewers="Dr. Henrik Lind, Mei-Ling Zhou",
+            outcome=InterviewOutcome.passed,
+            rating=5,
+            questions=(
+                "How would you monitor feature drift? Walk through latency vs accuracy "
+                "trade-offs for a ranking model."
+            ),
+            notes="Strong feedback on error analysis and evaluation metrics.",
+            thank_you_sent=True,
+        ),
+    )
+    interview(
+        tidewater,
+        InterviewCreate(
+            title="Team & behavioral panel",
+            interview_type=InterviewType.panel,
+            scheduled_at=_at(d(-11), 15),
+            duration_minutes=45,
+            location="Berlin office, Friedrichstr. 114",
+            interviewers="Dr. Henrik Lind, Tomas Novak",
+            outcome=InterviewOutcome.passed,
+            rating=5,
+            questions="Describe a technical disagreement and how your team resolved it.",
+            thank_you_sent=True,
         ),
     )
 
@@ -738,6 +874,17 @@ def seed(db: Session, password: str, today: date) -> User:
             next_follow_up_at=d(10),
         )
     )
+    lindqvist = contact(
+        ContactCreate(
+            name="Nadia Lindqvist",
+            email="nadia.lindqvist@copperleaf-robotics.example",
+            organization="Copperleaf Robotics",
+            position="Perception Engineer",
+            contact_type=ContactType.other,
+            last_contacted_at=d(-68),
+            notes="Met at the university career fair; offered to answer questions before I apply.",
+        )
+    )
 
     def link(contact_id: uuid.UUID, entity_type: LinkableType, entity_id: uuid.UUID) -> None:
         contacts_service.add_link(
@@ -748,6 +895,7 @@ def seed(db: Session, password: str, today: date) -> User:
     link(wennick, LinkableType.research, westmarch_id)
     link(recruiter, LinkableType.job, fernwood)
     link(manager, LinkableType.job, quillstone)
+    link(lindqvist, LinkableType.job, copperleaf)
 
     # --- Notes ------------------------------------------------------------------------
 

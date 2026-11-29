@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import { api, ApiError } from "@/lib/api";
 
 const ENDPOINT = "/notifications/email";
 const KEY = ["notifications", "email"] as const;
+const MUTATION_KEY = ["notifications", "email", "save"] as const;
 
 type EmailSettings = { enabled: boolean; available: boolean };
 
@@ -26,17 +27,38 @@ export function EmailDigest() {
   const client = useQueryClient();
   const notice = NOTICE[useSearchParams().get("email") ?? ""];
   const query = useQuery({ queryKey: KEY, queryFn: () => api<EmailSettings>(ENDPOINT) });
-
-  // The switch moves at once; a failed save puts it back.
+  const counter = useRef(0);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
+
+  // The switch moves synchronously on click and syncs cache; a failed save rolls it back without disabling keyboard focus.
   const save = useMutation({
+    mutationKey: MUTATION_KEY,
     mutationFn: (enabled: boolean) => api<EmailSettings>(ENDPOINT, { method: "PUT", body: { enabled } }),
-    onSuccess: (data) => {
-      client.setQueryData(KEY, data);
+    onMutate: async (enabled) => {
+      const seq = ++counter.current;
+      await client.cancelQueries({ queryKey: KEY });
+      const previous = client.getQueryData<EmailSettings>(KEY);
+      if (previous) client.setQueryData<EmailSettings>(KEY, { ...previous, enabled });
+      return { previous, seq };
+    },
+    onSuccess: (data, _enabled, context) => {
+      if (counter.current === context?.seq) {
+        client.setQueryData(KEY, data);
+        setOptimistic(null);
+      }
       toast.success(data.enabled ? "Daily digest on" : "Daily digest off");
     },
-    onError: (e) => toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`),
-    onSettled: () => setOptimistic(null),
+    onError: (e, _enabled, context) => {
+      if (counter.current === context?.seq) {
+        if (context?.previous) client.setQueryData(KEY, context.previous);
+        setOptimistic(null);
+      }
+      toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`);
+    },
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: MUTATION_KEY }) > 1) return;
+      return client.invalidateQueries({ queryKey: KEY });
+    },
   });
 
   const data = query.data;
@@ -73,7 +95,6 @@ export function EmailDigest() {
               role="switch"
               className="peer sr-only"
               checked={checked}
-              disabled={save.isPending}
               onChange={(e) => {
                 const value = e.currentTarget.checked;
                 setOptimistic(value);

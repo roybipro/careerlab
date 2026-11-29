@@ -30,7 +30,7 @@ const schema = z.object({
   title: z.string().trim().min(1, "Name the round, for example Recruiter screen").max(200, "At most 200 characters"),
   interview_type: z.string(),
   outcome: z.string(),
-  scheduled_at: z.string(),
+  scheduled_at: z.string().refine((v) => v.trim() === "" || fromDatetimeLocal(v.trim()) !== null, "Enter a valid date and time"),
   duration_minutes: z
     .string()
     .trim()
@@ -181,7 +181,7 @@ export function InterviewFormDialog({ open, onOpenChange, jobId, interview }: { 
           <DialogTitle>{interview ? "Edit interview" : "Add an interview"}</DialogTitle>
           <DialogDescription>{interview ? "Clear a field to remove its value." : "One round of the process, such as a screen, a technical interview or an onsite."}</DialogDescription>
         </DialogHeader>
-        <InterviewFormBody jobId={jobId} interview={interview} onDone={() => onOpenChange(false)} />
+        <InterviewFormBody key={interview?.id ?? "new"} jobId={jobId} interview={interview} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

@@ -12,13 +12,14 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, Subquery, and_, func, literal, select, union_all
+from sqlalchemy import ColumnElement, Subquery, and_, exists, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.modules.activity.models import ActivityLog
 from app.modules.auth.models import User
 from app.modules.contacts.models import Contact
 from app.modules.entities import job_label, research_label
+from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.jobs.models import JobApplication, JobStatus
 from app.modules.projects.models import ResearchProject
 from app.modules.projects.service import (
@@ -134,11 +135,18 @@ def summary(
     today = today or now.date()
     follow_up_by = today + timedelta(days=FOLLOW_UP_WINDOW_DAYS)
 
+    future_round = exists().where(
+        JobInterview.job_id == JobApplication.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+        JobInterview.scheduled_at > now,
+    )
     job_row = db.execute(
         select(
             func.count().label("total"),
             func.count().filter(JobApplication.status.in_(IN_PROGRESS_JOB_STATUSES)).label("busy"),
-            func.count().filter(JobApplication.interview_at > now).label("interviews"),
+            func.count()
+            .filter(or_(JobApplication.interview_at > now, future_round))
+            .label("interviews"),
             func.count().filter(JobApplication.status == JobStatus.offer).label("offers"),
             func.count().filter(JobApplication.status == JobStatus.rejected).label("rejected"),
             func.count().filter(and_(*_job_deadline_rule(user, today))).label("deadlines"),

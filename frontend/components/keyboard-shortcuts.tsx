@@ -63,13 +63,13 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
 // Inputs that take keystrokes as text. A focused checkbox or button still lets shortcuts through.
 const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"]);
 
-function isTyping(el: Element | null): boolean {
+export function isTyping(el: EventTarget | Element | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   if (el instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(el.type);
   return el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
 }
 
-function overlayOpen(): boolean {
+export function overlayOpen(): boolean {
   return document.querySelector("[role=dialog],[role=alertdialog],[role=menu],[role=listbox]") !== null;
 }
 
@@ -89,7 +89,7 @@ function moveRow(step: 1 | -1) {
   const current = currentRow();
   const index = current ? rows.indexOf(current) : -1;
   const next = index === -1 ? (step === 1 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, index + step));
-  rows[next].focus();
+  rows[next].focus({ preventScroll: true });
   rows[next].scrollIntoView({ block: "nearest" });
 }
 
@@ -108,9 +108,14 @@ export function KeyboardShortcuts() {
     }
 
     function onKey(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (isTyping(e.target as Element) || overlayOpen()) {
+        clearGo();
+        return;
+      }
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      if (isTyping(e.target as Element) || overlayOpen()) return;
       const key = e.key;
+      if (key === "Shift" || key === "CapsLock") return;
 
       if (goPending.current !== null) {
         clearGo();
@@ -152,9 +157,9 @@ export function KeyboardShortcuts() {
         case "Enter":
         case "o": {
           const row = currentRow();
-          // Enter on a link or button inside the row keeps its own meaning.
-          if (!row || (key === "Enter" && document.activeElement !== row)) return;
-          const link = row.querySelector<HTMLElement>("[data-row-open]");
+          // Shortcuts on a link or button inside the row keep that control's own meaning.
+          if (!row || document.activeElement !== row) return;
+          const link = row.matches("[data-row-open]") ? row : row.querySelector<HTMLElement>("[data-row-open]");
           if (link) {
             e.preventDefault();
             link.click();
@@ -162,7 +167,9 @@ export function KeyboardShortcuts() {
           return;
         }
         case "x": {
-          const box = currentRow()?.querySelector<HTMLInputElement>("[data-row-select]");
+          const row = currentRow();
+          if (!row || document.activeElement !== row) return;
+          const box = row.querySelector<HTMLInputElement>("[data-row-select]");
           if (box) {
             e.preventDefault();
             box.click();

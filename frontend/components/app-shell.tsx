@@ -235,6 +235,12 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[16rem_minmax(0,1fr)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed! focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lift focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        Skip to main content
+      </a>
       <aside className="hidden border-r border-sidebar-border bg-sidebar md:block">
         <div className="sticky top-0 flex h-screen flex-col gap-6 overflow-y-auto px-3 py-5">
           <Brand />
@@ -275,7 +281,7 @@ function Shell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
-        <main className="app-glow flex-1 max-md:pb-tabbar">
+        <main id="main-content" tabIndex={-1} className="app-glow flex-1 outline-none max-md:pb-tabbar">
           <div className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8">{children}</div>
         </main>
       </div>

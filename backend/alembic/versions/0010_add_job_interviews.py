@@ -69,13 +69,11 @@ def upgrade() -> None:
             name="ck_job_interviews_duration",
         ),
     )
-    op.create_index("ix_job_interviews_user_job", "job_interviews", ["user_id", "job_id"])
+    op.create_index("ix_job_interviews_job_user", "job_interviews", ["job_id", "user_id"])
     op.create_index(
         "ix_job_interviews_user_scheduled", "job_interviews", ["user_id", "scheduled_at"]
     )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_job_interviews_user_scheduled", table_name="job_interviews")
-    op.drop_index("ix_job_interviews_user_job", table_name="job_interviews")
     op.drop_table("job_interviews")

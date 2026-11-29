@@ -17,6 +17,7 @@ test("add an interview round, record how it went, and see the next round marked"
   await dialog.getByLabel("Type").selectOption("phone_screen");
   await dialog.getByLabel("Date and time").fill(localDatetime(48));
   await dialog.getByLabel("Length (minutes)").fill("30");
+  await dialog.getByLabel("Where").fill("https://meet.example.com/screen");
   await dialog.getByLabel("Interviewers").fill("Dana, recruiter");
   await dialog.getByRole("button", { name: "Add interview" }).click();
   await expect(dialog).toBeHidden();
@@ -24,6 +25,7 @@ test("add an interview round, record how it went, and see the next round marked"
   await expect(panel.getByText("Recruiter screen")).toBeVisible();
   await expect(panel.getByText("Next", { exact: true })).toBeVisible();
   await expect(panel.getByText("Phone screen")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Join link" })).toHaveAttribute("href", "https://meet.example.com/screen");
   await expect(panel.getByText("Dana, recruiter")).toBeVisible();
 
   // Record the outcome, a rating and the questions.
@@ -45,6 +47,11 @@ test("add an interview round, record how it went, and see the next round marked"
 
   // The round shows in the job's history.
   await expect(page.getByText(/Interview scheduled for/)).toBeVisible();
+
+  // Deleting the round restores the empty state.
+  await panel.getByRole("button", { name: "Delete Recruiter screen" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete interview" }).click();
+  await expect(panel.getByText("No interviews yet.")).toBeVisible();
 });
 
 test.describe("keyboard shortcuts", () => {
@@ -81,16 +88,26 @@ test.describe("keyboard shortcuts", () => {
 
     // Newest first: b, then a.
     await page.keyboard.press("j");
-    const first = page.locator("[data-row]").filter({ hasText: b });
+    const first = page.getByRole("row", { name: new RegExp(b) });
     await expect(first).toBeFocused();
     await page.keyboard.press("j");
-    const second = page.locator("[data-row]").filter({ hasText: a });
+    const second = page.getByRole("row", { name: new RegExp(a) });
     await expect(second).toBeFocused();
     await page.keyboard.press("k");
     await expect(first).toBeFocused();
 
     await page.keyboard.press("x");
-    await expect(page.getByRole("toolbar", { name: "Actions for 1 job" })).toBeVisible();
+    const bulkBar = page.getByRole("toolbar", { name: "Actions for 1 job" });
+    await expect(bulkBar).toBeVisible();
+
+    // Closing an open dialog with Escape keeps the ticked row selected.
+    await page.keyboard.press("?");
+    await expect(help).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
+    await expect(bulkBar).toBeVisible();
+
+    // With no dialog open, Escape clears the bulk selection.
     await page.keyboard.press("Escape");
     await expect(page.getByRole("toolbar")).toBeHidden();
 

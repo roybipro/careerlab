@@ -102,7 +102,15 @@ export function RemindersPanel({ relatedType, relatedId }: { relatedType: Entity
             </Alert>
           ) : null}
           <TextField label="Reminder" placeholder="Follow up with the recruiter" error={errors.title?.message} {...register("title", { validate: (v) => v.trim() !== "" || "Enter a title" })} />
-          <TextField label="Due" type="datetime-local" error={errors.due_at?.message} {...register("due_at", { required: "Choose when it is due" })} />
+          <TextField
+            label="Due"
+            type="datetime-local"
+            error={errors.due_at?.message}
+            {...register("due_at", {
+              required: "Choose when it is due",
+              validate: (v) => fromDatetimeLocal(v) !== null || "Enter a valid date and time",
+            })}
+          />
           <Button type="submit" variant="outline" size="sm" disabled={add.isPending}>
             <Plus data-icon="inline-start" aria-hidden="true" />
             {add.isPending ? "Adding..." : "Add reminder"}

@@ -70,7 +70,16 @@ function ReminderFormBody({ onDone, reminder }: { onDone: () => void; reminder?:
         error={errors.title?.message}
         {...register("title", { validate: (v) => v.trim() !== "" || "Enter a title", maxLength: { value: 200, message: "At most 200 characters" } })}
       />
-      <TextField label="Due" type="datetime-local" hint="In your time zone" error={errors.due_at?.message} {...register("due_at", { required: "Choose when it is due" })} />
+      <TextField
+        label="Due"
+        type="datetime-local"
+        hint="In your time zone"
+        error={errors.due_at?.message}
+        {...register("due_at", {
+          required: "Choose when it is due",
+          validate: (v) => fromDatetimeLocal(v) !== null || "Enter a valid date and time",
+        })}
+      />
       <TextAreaField label="Details (optional)" error={errors.description?.message} {...register("description", { maxLength: { value: 50_000, message: "At most 50,000 characters" } })} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>

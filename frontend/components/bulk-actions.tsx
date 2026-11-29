@@ -3,6 +3,7 @@
 import { ChevronDown, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { isTyping, overlayOpen } from "@/components/keyboard-shortcuts";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Option } from "@/lib/enums";
@@ -115,8 +116,9 @@ export function BulkBar({
   useEffect(() => {
     if (n === 0 || confirming) return;
     function onKey(e: KeyboardEvent) {
-      // Leave Escape to an open menu or dialog first.
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=menu],[role=alertdialog]")) clear();
+      if (e.isComposing || e.keyCode === 229) return;
+      // Leave Escape to an open menu, dialog or text field first.
+      if (e.key === "Escape" && !e.defaultPrevented && !overlayOpen() && !isTyping(e.target as Element)) clear();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

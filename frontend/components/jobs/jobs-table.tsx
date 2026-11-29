@@ -89,7 +89,12 @@ export function JobsTable({ jobs }: { jobs: Job[] }) {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
         {jobs.map((job) => (
           <li key={job.id}>
-            <Link data-row-open href={`/jobs/${job.id}`} className="block h-full rounded-2xl border bg-card p-4 shadow-card transition-shadow hover:shadow-lift">
+            <Link
+              data-row
+              data-row-open
+              href={`/jobs/${job.id}`}
+              className="block h-full scroll-mt-20 scroll-mb-24 rounded-2xl border bg-card p-4 shadow-card transition-shadow hover:shadow-lift focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
               <p className="font-semibold break-words">{job.company_name}</p>
               <p className="text-sm break-words text-muted-foreground">{job.position_title}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">

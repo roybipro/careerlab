@@ -78,7 +78,12 @@ export function ResearchTable({ items }: { items: Research[] }) {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
         {items.map((item) => (
           <li key={item.id}>
-            <Link data-row-open href={`/research/${item.id}`} className="block h-full rounded-2xl border bg-card p-4 shadow-card transition-shadow hover:shadow-lift">
+            <Link
+              data-row
+              data-row-open
+              href={`/research/${item.id}`}
+              className="block h-full scroll-mt-20 scroll-mb-24 rounded-2xl border bg-card p-4 shadow-card transition-shadow hover:shadow-lift focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
               <p className="font-semibold break-words">{item.title}</p>
               <p className="text-sm break-words text-muted-foreground">{item.organization}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">

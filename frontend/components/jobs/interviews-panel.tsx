@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Clock, ExternalLink, MapPin, MessagesSquare, Pencil, Plus, Star, Trash2, Users } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DataState } from "@/components/data-state";
@@ -12,16 +12,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { INTERVIEW_TYPES, optionLabel } from "@/lib/enums";
-import { formatDateTime, safeHttpUrl } from "@/lib/format";
+import { daysFromToday, formatDateTime, safeHttpUrl } from "@/lib/format";
 import { invalidateEntity, keys } from "@/lib/keys";
 import type { JobInterview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const WRAP = "[overflow-wrap:anywhere]";
 
-/** "in 3 days", "today", "2 days ago", from the browser's clock. */
-function relative(iso: string, now = Date.now()): string {
-  const days = Math.round((new Date(iso).getTime() - now) / 86_400_000);
+/** "in 3 days", "today", "2 days ago", by calendar day in the browser's time zone. */
+function relative(iso: string, now = new Date()): string {
+  const days = daysFromToday(iso, now);
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
   if (days === -1) return "yesterday";
@@ -32,24 +32,55 @@ function Stars({ rating }: { rating: number }) {
   return (
     <span className="inline-flex items-center gap-0.5" role="img" aria-label={`Rated ${rating} out of 5`}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} className={cn("size-3.5", n <= rating ? "fill-tone-amber text-tone-amber" : "text-muted-foreground/40")} aria-hidden="true" />
+        <Star key={n} className={cn("size-3.5", n <= rating ? "fill-tone-amber text-tone-amber" : "text-muted-foreground/60")} aria-hidden="true" />
       ))}
     </span>
   );
 }
 
-function InterviewRow({ jobId, interview, isNext, onEdit, onDelete }: { jobId: string; interview: JobInterview; isNext: boolean; onEdit: () => void; onDelete: () => void }) {
+function InterviewRow({
+  jobId,
+  interview,
+  isNext,
+  now,
+  onEdit,
+  onDelete,
+}: {
+  jobId: string;
+  interview: JobInterview;
+  isNext: boolean;
+  now: Date;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const client = useQueryClient();
   const link = safeHttpUrl(interview.location);
-  // The box shows the new value at once and keeps it until the list has the saved one;
-  // a failed save puts it back.
+  const queryKey = keys.jobInterviews(jobId);
+  const mutationKey = [...queryKey, "thank-you"] as const;
+  const counter = useRef(0);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
+
   const thankYou = useMutation({
+    mutationKey,
     mutationFn: (value: boolean) => api<JobInterview>(`/jobs/${jobId}/interviews/${interview.id}`, { method: "PATCH", body: { thank_you_sent: value } }),
-    onError: (e) => toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`),
-    onSettled: async () => {
-      await client.invalidateQueries({ queryKey: keys.jobInterviews(jobId) });
-      setOptimistic(null);
+    onMutate: async (value) => {
+      const seq = ++counter.current;
+      await client.cancelQueries({ queryKey });
+      const previous = client.getQueryData<JobInterview[]>(queryKey)?.find((i) => i.id === interview.id)?.thank_you_sent ?? interview.thank_you_sent;
+      client.setQueryData<JobInterview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: value } : i)));
+      return { previous, seq };
+    },
+    onError: (e, _value, context) => {
+      if (counter.current === context?.seq && context !== undefined) {
+        client.setQueryData<JobInterview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: context.previous } : i)));
+        setOptimistic(null);
+      }
+      toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`);
+    },
+    onSettled: async (_data, _error, _value, context) => {
+      if (client.isMutating({ mutationKey }) > 1) return;
+      await client.invalidateQueries({ queryKey });
+      if (counter.current === context?.seq) setOptimistic(null);
     },
   });
   const checked = optimistic ?? interview.thank_you_sent;
@@ -71,17 +102,19 @@ function InterviewRow({ jobId, interview, isNext, onEdit, onDelete }: { jobId: s
         {interview.scheduled_at ? (
           <div className="flex items-center gap-1.5">
             <dt>
-              <CalendarClock className="size-3.5 text-muted-foreground" aria-label="When" />
+              <CalendarClock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">When</span>
             </dt>
             <dd className="tabular-nums">
-              {formatDateTime(interview.scheduled_at)} <span className="text-xs text-muted-foreground">({relative(interview.scheduled_at)})</span>
+              {formatDateTime(interview.scheduled_at)} <span className="text-xs text-muted-foreground">({relative(interview.scheduled_at, now)})</span>
             </dd>
           </div>
         ) : null}
         {interview.duration_minutes ? (
           <div className="flex items-center gap-1.5">
             <dt>
-              <Clock className="size-3.5 text-muted-foreground" aria-label="Length" />
+              <Clock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">Length</span>
             </dt>
             <dd>{interview.duration_minutes} minutes</dd>
           </div>
@@ -89,7 +122,8 @@ function InterviewRow({ jobId, interview, isNext, onEdit, onDelete }: { jobId: s
         {interview.location ? (
           <div className="flex min-w-0 items-center gap-1.5">
             <dt>
-              <MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-label="Where" />
+              <MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">Where</span>
             </dt>
             <dd className={cn("min-w-0", WRAP)}>
               {link ? (
@@ -106,7 +140,8 @@ function InterviewRow({ jobId, interview, isNext, onEdit, onDelete }: { jobId: s
         {interview.interviewers ? (
           <div className="flex min-w-0 items-center gap-1.5">
             <dt>
-              <Users className="size-3.5 shrink-0 text-muted-foreground" aria-label="Interviewers" />
+              <Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">Interviewers</span>
             </dt>
             <dd className={WRAP}>{interview.interviewers}</dd>
           </div>
@@ -137,11 +172,16 @@ function InterviewRow({ jobId, interview, isNext, onEdit, onDelete }: { jobId: s
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="mr-auto flex min-h-10 cursor-pointer items-center gap-2 text-sm md:min-h-0">
-          <input type="checkbox" className="size-4 accent-primary" checked={checked} disabled={thankYou.isPending} onChange={(e) => {
-              const value = e.currentTarget.checked;
-              setOptimistic(value);
-              thankYou.mutate(value);
-            }} />
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={checked}
+            onChange={(e) => {
+              const next = e.currentTarget.checked;
+              setOptimistic(next);
+              thankYou.mutate(next);
+            }}
+          />
           Thank-you note sent
         </label>
         <Button variant="outline" size="sm" onClick={onEdit} aria-label={`Edit ${interview.title}`}>
@@ -178,8 +218,10 @@ export function InterviewsPanel({ jobId }: { jobId: string }) {
     },
   });
 
-  // Read once when the panel opens: which round is next does not need to tick.
-  const [now] = useState(() => Date.now());
+  // Judged at the moment the list was last fetched, so relative labels refresh with the data.
+  const [mountedAt] = useState(() => Date.now());
+  const now = query.dataUpdatedAt || mountedAt;
+  const nowDate = new Date(now);
   const next = query.data?.find((i) => i.outcome === "pending" && i.scheduled_at && new Date(i.scheduled_at).getTime() >= now);
 
   return (
@@ -199,14 +241,14 @@ export function InterviewsPanel({ jobId }: { jobId: string }) {
           {(data) => (
             <ul className="divide-y">
               {data.map((i) => (
-                <InterviewRow key={i.id} jobId={jobId} interview={i} isNext={i.id === next?.id} onEdit={() => setEditing(i)} onDelete={() => setDeleting(i)} />
+                <InterviewRow key={i.id} jobId={jobId} interview={i} isNext={i.id === next?.id} now={nowDate} onEdit={() => setEditing(i)} onDelete={() => setDeleting(i)} />
               ))}
             </ul>
           )}
         </DataState>
       </CardContent>
       <InterviewFormDialog open={adding} onOpenChange={setAdding} jobId={jobId} />
-      {editing ? <InterviewFormDialog open onOpenChange={(open) => !open && setEditing(null)} jobId={jobId} interview={editing} /> : null}
+      {editing ? <InterviewFormDialog key={editing.id} open onOpenChange={(open) => !open && setEditing(null)} jobId={jobId} interview={editing} /> : null}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}

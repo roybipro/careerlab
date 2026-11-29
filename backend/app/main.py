@@ -22,7 +22,7 @@ from app.modules.research.router import router as research_router
 
 CSRF_HEADER_NAME = "X-Requested-With"
 CSRF_HEADER_VALUE = "CareerLab"
-_CSRF_METHODS = ("post", "patch", "delete")
+_CSRF_METHODS = ("post", "put", "patch", "delete")
 
 
 def _declare_csrf_header(app: FastAPI) -> None:

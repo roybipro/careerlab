@@ -23,6 +23,7 @@ from app.modules.contacts.models import Contact, ContactLink
 from app.modules.dashboard.service import INACTIVE_JOB_STATUSES, INACTIVE_RESEARCH_STATUSES
 from app.modules.entities import job_label, research_label
 from app.modules.entity_types import LinkableType
+from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.jobs.models import JobApplication, JobStatus
 from app.modules.nudges.models import NudgeSnooze
 from app.modules.research.models import ResearchOpportunity, ResearchStatus
@@ -54,12 +55,17 @@ def list_nudges(db: Session, user: User, today: date) -> list[dict[str, Any]]:
     job_since = func.coalesce(
         JobApplication.application_date, cast(JobApplication.updated_at, Date)
     )
+    has_interview = exists().where(
+        JobInterview.job_id == JobApplication.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+    )
     for job, since in db.execute(
         select(JobApplication, job_since).where(
             JobApplication.user_id == user.id,
             JobApplication.status == JobStatus.applied,
             job_since <= cutoff,
             or_(JobApplication.follow_up_date.is_(None), JobApplication.follow_up_date <= today),
+            ~has_interview,
             _not_snoozed(user, "job", JobApplication.id, today),
         )
     ):

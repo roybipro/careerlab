@@ -2,13 +2,27 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from app.core.schemas import BoundedDatetime, Name
 from app.modules.interviews.models import InterviewOutcome, InterviewType
 
+
+def _blank_to_none(value: str | None) -> str | None:
+    return value if value and value.strip() else None
+
+
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 LongText = Annotated[str, Field(max_length=50_000)]
+OptionalShort = Annotated[Short | None, AfterValidator(_blank_to_none)]
+OptionalLongText = Annotated[LongText | None, AfterValidator(_blank_to_none)]
 Minutes = Annotated[int, Field(ge=5, le=1440)]
 Rating = Annotated[int, Field(ge=1, le=5)]
 
@@ -16,11 +30,11 @@ Rating = Annotated[int, Field(ge=1, le=5)]
 class _InterviewFields(BaseModel):
     scheduled_at: BoundedDatetime | None = None
     duration_minutes: Minutes | None = None
-    location: Short | None = None
-    interviewers: Short | None = None
+    location: OptionalShort = None
+    interviewers: OptionalShort = None
     rating: Rating | None = None
-    questions: LongText | None = None
-    notes: LongText | None = None
+    questions: OptionalLongText = None
+    notes: OptionalLongText = None
 
 
 class InterviewCreate(_InterviewFields):
@@ -38,12 +52,12 @@ class InterviewUpdate(_InterviewFields):
     outcome: InterviewOutcome | None = None
     thank_you_sent: bool | None = None
 
-    @model_validator(mode="after")
-    def _required_fields_cannot_be_null(self) -> "InterviewUpdate":
-        for field in ("title", "interview_type", "outcome", "thank_you_sent"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
-        return self
+    @field_validator("title", "interview_type", "outcome", "thank_you_sent", mode="before")
+    @classmethod
+    def _required_fields_cannot_be_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("cannot be null")
+        return v
 
 
 class InterviewOut(BaseModel):

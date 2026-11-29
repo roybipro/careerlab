@@ -12,7 +12,9 @@ dated more than PAST_DAYS ago is left out so the feed stays small.
 """
 
 import hashlib
+import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -91,6 +93,21 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
             )
         )
     }
+    jobs_with_rounds: set[uuid.UUID] = (
+        set(
+            db.scalars(
+                select(JobInterview.job_id)
+                .where(
+                    JobInterview.user_id == user.id,
+                    JobInterview.job_id.in_(jobs),
+                    JobInterview.outcome != InterviewOutcome.cancelled,
+                )
+                .distinct()
+            )
+        )
+        if jobs
+        else set()
+    )
     for job in jobs.values():
         name = f"{job.company_name}: {job.position_title}"
         if job.deadline and job.deadline >= since_day:
@@ -99,7 +116,7 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
             events.append(
                 Event(f"job-follow-up-{job.id}", f"Follow up: {name}", job.follow_up_date)
             )
-        if job.interview_at and job.interview_at >= since:
+        if job.interview_at and job.interview_at >= since and job.id not in jobs_with_rounds:
             events.append(
                 Event(
                     f"job-interview-{job.id}",
@@ -248,10 +265,16 @@ def _sort_key(value: date | datetime) -> datetime:
 # --- iCalendar text ---------------------------------------------------------------------------
 
 
+_UNICODE_NEWLINES = re.compile(r"[\x85\u2028\u2029]")
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def _escape(text: str) -> str:
-    # RFC 5545 3.3.11: backslash, semicolon, comma and newlines are escaped in TEXT values.
+    # RFC 5545 3.3.11: backslash, semicolon, comma and newlines are escaped in TEXT values;
+    # Unicode line separators become newlines and disallowed C0/DEL controls are stripped.
+    cleaned = _CONTROL_CHARS.sub("", _UNICODE_NEWLINES.sub("\n", text))
     return (
-        text.replace("\\", "\\\\")
+        cleaned.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
         .replace("\r\n", "\\n")

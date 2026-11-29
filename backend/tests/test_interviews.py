@@ -89,7 +89,40 @@ def test_required_fields_cannot_be_nulled(ana):
     r = ana.post(rounds(job["id"]), json={"title": "x"}).json()
     url = f"{rounds(job['id'])}/{r['id']}"
     for field in ("title", "interview_type", "outcome", "thank_you_sent"):
-        assert ana.patch(url, json={field: None}).status_code == 422, field
+        res = ana.patch(url, json={field: None})
+        assert res.status_code == 422, field
+        assert res.json()["error"]["details"][0]["loc"] == ["body", field]
+
+
+def test_blank_optional_strings_normalize_to_none(ana):
+    job = make_job(ana)
+    created = ana.post(
+        rounds(job["id"]),
+        json={
+            "title": "Screen",
+            "location": "   ",
+            "interviewers": "",
+            "questions": " \n\t ",
+            "notes": "",
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    for field in ("location", "interviewers", "questions", "notes"):
+        assert body[field] is None, field
+
+    url = f"{rounds(job['id'])}/{body['id']}"
+    filled = ana.patch(
+        url,
+        json={"location": "  Room 4  ", "interviewers": "Dana", "questions": "Q1", "notes": "N1"},
+    ).json()
+    assert filled["location"] == "Room 4" and filled["notes"] == "N1"
+    cleared = ana.patch(
+        url,
+        json={"location": "   ", "interviewers": "", "questions": "  ", "notes": "\n\t"},
+    ).json()
+    for field in ("location", "interviewers", "questions", "notes"):
+        assert cleared[field] is None, field
 
 
 def test_scheduling_logs_activity(ana):
@@ -99,6 +132,40 @@ def test_scheduling_logs_activity(ana):
         f"{API}/activity", params={"entity_type": "job", "entity_id": job["id"]}
     ).json()["items"]
     assert any(a["action"] == "interview_scheduled" for a in activity)
+
+
+def test_cancelled_round_does_not_log_interview_scheduled(ana):
+    job = make_job(ana)
+    r1 = ana.post(
+        rounds(job["id"]),
+        json={"title": "Screen", "scheduled_at": at(days=3), "outcome": "cancelled"},
+    )
+    assert r1.status_code == 201, r1.text
+    r2 = ana.post(rounds(job["id"]), json={"title": "Onsite"}).json()
+    patched = ana.patch(
+        f"{rounds(job['id'])}/{r2['id']}",
+        json={"scheduled_at": at(days=5), "outcome": "cancelled"},
+    )
+    assert patched.status_code == 200, patched.text
+    activity = ana.get(
+        f"{API}/activity", params={"entity_type": "job", "entity_id": job["id"]}
+    ).json()["items"]
+    assert not any(a["action"] == "interview_scheduled" for a in activity)
+
+
+def test_dashboard_summary_counts_future_interview_rounds(ana):
+    job = make_job(ana)
+    assert ana.get(f"{API}/dashboard/summary").json()["interviews_scheduled"] == 0
+    ana.post(
+        rounds(job["id"]),
+        json={"title": "Cancelled", "scheduled_at": at(days=2), "outcome": "cancelled"},
+    )
+    ana.post(rounds(job["id"]), json={"title": "Past", "scheduled_at": at(days=-2)})
+    assert ana.get(f"{API}/dashboard/summary").json()["interviews_scheduled"] == 0
+
+    ana.post(rounds(job["id"]), json={"title": "Screen", "scheduled_at": at(days=3)})
+    ana.post(rounds(job["id"]), json={"title": "Onsite", "scheduled_at": at(days=7)})
+    assert ana.get(f"{API}/dashboard/summary").json()["interviews_scheduled"] == 1
 
 
 def test_isolation_and_wrong_job(ana, second_client):

@@ -23,8 +23,15 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.modules.auth.models import User
-from app.modules.dashboard.service import overdue_research, upcoming_deadlines
+from app.modules.dashboard.service import (
+    INACTIVE_JOB_STATUSES,
+    overdue_research,
+    upcoming_deadlines,
+)
 from app.modules.digest import email
+from app.modules.entities import job_label
+from app.modules.interviews.models import InterviewOutcome, JobInterview
+from app.modules.jobs.models import JobApplication
 from app.modules.nudges.service import list_nudges
 from app.modules.reminders.models import Reminder
 
@@ -150,25 +157,58 @@ def build_digest(db: Session, user: User, now: datetime | None = None) -> Digest
         )
 
     horizon = now + timedelta(days=UPCOMING_DAYS)
+    upcoming: list[tuple[datetime, int, Line]] = []
     for item in upcoming_deadlines(db, user, now, today):
         due = item["due"]
         instant = (
-            due if isinstance(due, datetime) else datetime(due.year, due.month, due.day, tzinfo=UTC)
+            due.astimezone(UTC)
+            if isinstance(due, datetime)
+            else datetime(due.year, due.month, due.day, tzinfo=UTC)
         )
         if instant > horizon:
             continue
         title = item["title"]
         if item.get("project_title"):
             title = f"{title} ({item['project_title']})"
-        digest.upcoming.append(
-            Line(
-                title,
-                f"{_KIND_LABEL.get(item['kind'], 'Deadline')}, {_day(due)}",
-                _path(item.get("related_type"), item.get("related_id")),
+        upcoming.append(
+            (
+                instant,
+                len(upcoming),
+                Line(
+                    title,
+                    f"{_KIND_LABEL.get(item['kind'], 'Deadline')}, {_day(due)}",
+                    _path(item.get("related_type"), item.get("related_id")),
+                ),
             )
         )
-        if len(digest.upcoming) >= SECTION_LIMIT:
-            break
+    for interview, job in db.execute(
+        select(JobInterview, JobApplication)
+        .join(JobApplication, JobApplication.id == JobInterview.job_id)
+        .where(
+            JobInterview.user_id == user.id,
+            JobApplication.user_id == user.id,
+            JobApplication.status.notin_(INACTIVE_JOB_STATUSES),
+            JobInterview.outcome != InterviewOutcome.cancelled,
+            JobInterview.scheduled_at > now,
+            JobInterview.scheduled_at <= horizon,
+        )
+        .order_by(JobInterview.scheduled_at, JobInterview.id)
+        .limit(SECTION_LIMIT)
+    ):
+        assert interview.scheduled_at is not None
+        upcoming.append(
+            (
+                interview.scheduled_at.astimezone(UTC),
+                len(upcoming),
+                Line(
+                    f"{interview.title} ({job_label(job)})",
+                    f"Interview, {_day(interview.scheduled_at)}",
+                    _path("job", job.id),
+                ),
+            )
+        )
+    upcoming.sort(key=lambda entry: (entry[0], entry[1]))
+    digest.upcoming = [line for _, _, line in upcoming[:SECTION_LIMIT]]
 
     for nudge in list_nudges(db, user, today)[:SECTION_LIMIT]:
         detail = (

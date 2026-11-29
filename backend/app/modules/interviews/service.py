@@ -8,7 +8,7 @@ from app.core.errors import AppError, not_found
 from app.modules.activity.service import log_activity
 from app.modules.auth.models import User
 from app.modules.entities import job_label
-from app.modules.interviews.models import JobInterview
+from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.interviews.schemas import InterviewCreate, InterviewUpdate
 from app.modules.jobs.models import JobApplication
 from app.modules.jobs.service import get_job
@@ -60,7 +60,13 @@ def list_interviews(db: Session, user: User, job_id: uuid.UUID) -> Sequence[JobI
 def create_interview(
     db: Session, user: User, job_id: uuid.UUID, data: InterviewCreate
 ) -> JobInterview:
-    job = get_job(db, user, job_id)
+    job = db.scalar(
+        select(JobApplication)
+        .where(JobApplication.id == job_id, JobApplication.user_id == user.id)
+        .with_for_update()
+    )
+    if job is None:
+        raise not_found()
     count = db.scalar(
         select(func.count())
         .select_from(JobInterview)
@@ -72,8 +78,9 @@ def create_interview(
         )
     interview = JobInterview(user_id=user.id, job_id=job.id, **data.model_dump())
     db.add(interview)
+    job.updated_at = func.now()
     db.flush()
-    if interview.scheduled_at is not None:
+    if interview.scheduled_at is not None and interview.outcome != InterviewOutcome.cancelled:
         _log_scheduled(db, user, job, interview)
     db.commit()
     return interview
@@ -90,13 +97,18 @@ def update_interview(
     if changes:
         for field, value in changes.items():
             setattr(interview, field, value)
-        if changes.get("scheduled_at") is not None:
+        job.updated_at = func.now()
+        if (
+            changes.get("scheduled_at") is not None
+            and interview.outcome != InterviewOutcome.cancelled
+        ):
             _log_scheduled(db, user, job, interview)
         db.commit()
     return interview
 
 
 def delete_interview(db: Session, user: User, job_id: uuid.UUID, interview_id: uuid.UUID) -> None:
-    get_job(db, user, job_id)
+    job = get_job(db, user, job_id)
     db.delete(_get(db, user, job_id, interview_id))
+    job.updated_at = func.now()
     db.commit()

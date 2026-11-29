@@ -15,11 +15,12 @@ the CSRF header, the cookie and the limits.
 - **Authentication:** a session cookie. See below.
 - **Dates:** date-only fields (`deadline`, `application_date`, `follow_up_date`,
   `next_follow_up_at`, `last_contacted_at`) are `YYYY-MM-DD`. Timestamps (`due_at`,
-  `interview_at`) are ISO 8601 and **must include a UTC offset** such as `Z` or `+02:00`. A value
+  `interview_at`, `scheduled_at`) are ISO 8601 and **must include a UTC offset** such as `Z` or `+02:00`. A value
   without an offset is rejected with `422`, not guessed. Timestamps must also have a year between
   1900 and 2200.
 - **Today:** the API has no user time zone, so `GET /dashboard/summary`,
   `GET /dashboard/upcoming-deadlines`, `GET /dashboard/overdue-research`,
+  `GET /nudges`, `POST /nudges/snooze`,
   `GET /contacts?follow_up_due=true` and every project route that returns a project
   (`GET`, `POST` and `PATCH /projects`, and `GET /projects/{id}`) take an optional
   `today=YYYY-MM-DD` query parameter, the client's local date. It must be within one day of the UTC
@@ -33,8 +34,9 @@ the CSRF header, the cookie and the limits.
 - **Ownership:** every record belongs to one user. A record that does not exist and a record that
   belongs to someone else both return `404`.
 - **Deletes:** `DELETE` returns `204` and is permanent. Deleting a job, research opportunity or
-  contact also removes its notes, reminders and contact links. Deleting a research project also
-  removes its submissions, milestones, notes and reminders.
+  contact also removes its notes, reminders, contact links and nudge snoozes (and deleting a job
+  removes its interview rounds). Deleting a research project also removes its submissions,
+  milestones, notes and reminders.
 
 ### Lists
 
@@ -64,7 +66,7 @@ Every error uses one shape:
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthorized` | No session, an expired or revoked session, or wrong login credentials. The login message is always the same, whichever part was wrong. |
-| 403 | `forbidden` | A `POST`, `PATCH` or `DELETE` without the CSRF header. |
+| 403 | `forbidden` | A `POST`, `PUT`, `PATCH` or `DELETE` without the CSRF header. |
 | 404 | `not_found` | The record does not exist or is not yours. |
 | 405 | `method_not_allowed` | The method is not supported on that path. |
 | 409 | `conflict` | Email already registered, or a contact already linked to a record. |
@@ -74,7 +76,7 @@ Every error uses one shape:
 
 ### CSRF header
 
-`POST`, `PATCH` and `DELETE` requests must send:
+`POST`, `PUT`, `PATCH` and `DELETE` requests must send:
 
 ```
 X-Requested-With: CareerLab
@@ -83,7 +85,7 @@ X-Requested-With: CareerLab
 Without it the API returns `403 forbidden`. `GET` requests do not need it. The frontend's API
 client adds the header for you.
 
-**Swagger "Try it out":** the OpenAPI schema declares `X-Requested-With` on every `POST`, `PATCH`
+**Swagger "Try it out":** the OpenAPI schema declares `X-Requested-With` on every `POST`, `PUT`, `PATCH`
 and `DELETE` operation, prefilled with `CareerLab`, so Swagger UI sends it and mutations work. The
 API still checks the raw request header, and a page on another site cannot send the header without
 passing a CORS preflight, so this does not weaken the check.
@@ -109,18 +111,21 @@ sent to a different API host, which is why the steps above sign in through Swagg
 | Flags | `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` when `COOKIE_SECURE=true` |
 | Lifetime | 7 days |
 
-`POST /auth/register` and `POST /auth/login` set it. `POST /auth/logout` clears it. Changing the
+`POST /auth/register`, `POST /auth/login` and `POST /auth/google` set it. `POST /auth/logout` clears it. Changing the
 password increments `token_version`, which signs out all other sessions, and sets a fresh cookie
 for the current one.
 
 ### Rate limits
 
-Limits are counted in memory per API process, per rolling minute, and answer `429`.
+Limits are counted in memory per API process, per rolling minute (or rolling hour for the calendar feed), and answer `429`.
 
 | Endpoint | Limit |
 |---|---|
 | `POST /auth/register` | 5 per client IP (set by `RATE_LIMIT_REGISTER_PER_MINUTE`), and 30 across all IPs (set by `RATE_LIMIT_REGISTER_GLOBAL_PER_MINUTE`). Only the end-to-end environment raises either |
 | `POST /auth/login` | 10 per client IP, and 5 per email address |
+| `POST /auth/google` | Shares the 10 per client IP limit with `POST /auth/login` |
+| `POST /auth/change-password` | 5 per user |
+| `GET /calendar/{token}.ics` | 60 per hour per user |
 
 The client IP is the connection's address, or the first `X-Forwarded-For` entry when
 `TRUST_PROXY=true`, and only when that entry is a valid IP address (anything else falls back to
@@ -137,7 +142,8 @@ the message "The server is busy".
 
 ## Routes
 
-All paths are under `/api/v1` unless noted. Every route except `register`, `login`, `logout`
+All paths are under `/api/v1` unless noted. Every route except `register`, `login`, `google`,
+`logout`, `GET /calendar/{token}.ics`, `/notifications/email/unsubscribe`, `POST /internal/digests`
 and `/health` needs a session.
 
 | Method and path | Purpose | Notes |
@@ -145,22 +151,33 @@ and `/health` needs a session.
 | `GET /health` | Health check | Outside `/api/v1`, no session |
 | `POST /auth/register` | Create an account and sign in | `201`. Password 10 to 128 characters. Emails are stored lowercase |
 | `POST /auth/login` | Sign in | |
+| `POST /auth/google` | Sign in or register with a Google ID token | Body: `{"credential": "..."}`. Returns `404` when `GOOGLE_CLIENT_ID` is unset; shares the `POST /auth/login` IP rate limit |
 | `POST /auth/logout` | Sign out | `204` |
 | `GET /auth/me` | Current user | |
 | `PATCH /auth/me` | Edit name or email | |
-| `POST /auth/change-password` | Change password | `204`. Wrong current password is `422` |
+| `POST /auth/change-password` | Change password | `204`. Wrong current password is `422`. Rate-limited to 5/min/user |
 | `GET /jobs` | List jobs | Filters: `company`, `position`, `status`, `priority`, `job_type`, `employment_type`, `source`, `category`, `application_date_from`, `application_date_to`, `deadline_from`, `deadline_to`. `category` is `jobs` or `internships`: `internships` is `employment_type` `internship` or `co_op`, `jobs` is every other record including those with no type. `sort` also accepts `start_date` |
 | `POST /jobs` | Create a job | `201`. Optional `employment_type` (adds `co_op`, `apprenticeship`, `freelance`, `graduate_program`), `source`, `start_date`, `end_date`, `pay_period`, `visa_sponsorship`, `academic_credit`. `end_date` before `start_date` is `422` |
+| `POST /jobs/bulk-update` | Update up to 100 jobs together | `204`. All-or-nothing (`ids` + `changes` using `JobUpdate` fields) |
+| `POST /jobs/bulk-delete` | Delete up to 100 jobs together | `204`. All-or-nothing (`ids`) |
 | `GET /jobs/{id}` | Get a job | |
 | `PATCH /jobs/{id}` | Update a job | `salary_min` above `salary_max` is `422`. `end_date` before `start_date` is `422`, checked against the stored other date when only one is sent |
 | `DELETE /jobs/{id}` | Delete a job | `204` |
+| `GET /jobs/{job_id}/interviews` | List interview rounds for a job | Scheduled rounds first, then undated; max 100 per job |
+| `POST /jobs/{job_id}/interviews` | Add an interview round | `201`. Max 100 per job (`422` `too_many` above that) |
+| `PATCH /jobs/{job_id}/interviews/{interview_id}` | Update an interview round | Explicit `null` clears optional fields |
+| `DELETE /jobs/{job_id}/interviews/{interview_id}` | Delete an interview round | `204` |
 | `GET /research` | List research opportunities | Filters: `status`, `opportunity_type`, `funding_status`, `country`, `deadline_from`, `deadline_to` |
 | `POST /research` | Create | `201` |
+| `POST /research/bulk-update` | Update up to 100 research opportunities together | `204`. All-or-nothing (`ids` + `changes`) |
+| `POST /research/bulk-delete` | Delete up to 100 research opportunities together | `204`. All-or-nothing (`ids`) |
 | `GET /research/{id}` | Get | |
 | `PATCH /research/{id}` | Update | List fields are replaced as a whole |
 | `DELETE /research/{id}` | Delete | `204` |
 | `GET /projects` | List research projects (your own papers, theses and studies) | Filters: `stage`, `project_type`, `active`, `q` (title, topic, institution). `active=true` hides `published` and `paused` projects. `active=false` is **not** a filter and returns every project, the same as leaving it out. Sort: `created_at`, `updated_at`, `title`, `target_date`. Optional `today`. Each project has `milestones_total`, `milestones_done`, `submissions_total`, `next_deadline` and `has_overdue`. `has_overdue` is true when an open item (the same items the dashboard counts) is dated before `today` |
 | `POST /projects` | Create | `201`. Optional `today` |
+| `POST /projects/bulk-update` | Update up to 100 research projects together | `204`. All-or-nothing (`ids` + `changes`) |
+| `POST /projects/bulk-delete` | Delete up to 100 research projects together | `204`. All-or-nothing (`ids`) |
 | `GET /projects/{id}` | Get | Optional `today` |
 | `PATCH /projects/{id}` | Update, including `stage` | Optional `today` |
 | `DELETE /projects/{id}` | Delete, with its submissions, milestones, notes and reminders | `204` |
@@ -193,6 +210,16 @@ and `/health` needs a session.
 | `GET /dashboard/overdue-research` | Open research project items dated before today, oldest first, at most 50 | Optional `today` |
 | `GET /dashboard/recent-activities` | The 10 most recent activity rows | |
 | `GET /dashboard/analytics` | Status counts and monthly counts for the last 12 months | |
+| `GET /nudges` | List follow-up nudges for quiet applications and contacts | Max 20, longest-waiting first. Optional `today` |
+| `POST /nudges/snooze` | Snooze a nudge until `today + days` | `204`. `entity_type` (`job`, `research`, `contact`), `entity_id`, `days` (1 to 90, default 7). Optional `today` |
+| `GET /calendar/feed` | Check whether the private calendar feed is enabled | Returns `{"enabled": bool}` |
+| `POST /calendar/feed` | Enable or rotate the private calendar feed link | Returns relative `path` once; previous link stops working |
+| `DELETE /calendar/feed` | Disable the private calendar feed | `204` |
+| `GET /calendar/{token}.ics` | Private iCalendar (RFC 5545) feed | No session or CSRF header; secret `token` in path is the credential. Rate-limited to 60/hr/user |
+| `GET /notifications/email` | Get daily email digest setting | Returns `{"enabled": bool, "available": bool}` |
+| `PUT /notifications/email` | Enable or disable the daily email digest | `409` `email_unavailable` when email sending is not configured |
+
+Email digest automation and unsubscribe also expose two schema-hidden (`include_in_schema=False`) endpoints that use their own credentials instead of a session or CSRF header: `GET` and `POST /notifications/email/unsubscribe?token=...` (signed HS256 unsubscribe JWT, including RFC 8058 one-click `POST`) and `POST /internal/digests` (`Authorization: Bearer <CRON_SECRET>`, returns `404` when `CRON_SECRET` is unset).
 
 Field names, enum values and response shapes for each route are in Swagger at `/docs`.
 

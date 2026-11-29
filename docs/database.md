@@ -11,7 +11,8 @@ PostgreSQL 16, managed with Alembic migrations in `backend/alembic/versions/`. M
 - Enums are stored as plain text, with `CHECK` constraints added in the migrations.
 - `date` fields (deadlines, application dates) are stored as dates with no time zone conversion.
 - Deletes are permanent. Deleting a job, research opportunity or contact removes its notes,
-  reminders and contact links in the same transaction. Deleting a research project removes its
+  reminders, contact links and nudge snoozes in the same transaction (and deleting a job also
+  removes its interview rounds via `ON DELETE CASCADE`). Deleting a research project removes its
   submissions and milestones (foreign keys) and its notes and reminders. Activity logs are kept.
 
 ## ER diagram
@@ -23,16 +24,19 @@ service layer checks that the target exists and belongs to the user, and returns
 ```mermaid
 erDiagram
     users ||--o{ job_applications : owns
+    users ||--o{ job_interviews : owns
     users ||--o{ research_opportunities : owns
     users ||--o{ research_projects : owns
     users ||--o{ project_submissions : owns
     users ||--o{ project_milestones : owns
     users ||--o{ contacts : owns
+    job_applications ||--o{ job_interviews : "job_id (FK)"
     research_projects ||--o{ project_submissions : "project_id (FK)"
     research_projects ||--o{ project_milestones : "project_id (FK)"
     users ||--o{ contact_links : owns
     users ||--o{ reminders : owns
     users ||--o{ notes : owns
+    users ||--o{ nudge_snoozes : owns
     users ||--o{ activity_logs : owns
     contacts ||--o{ contact_links : "contact_id (FK)"
 
@@ -41,6 +45,9 @@ erDiagram
     notes }o..o| job_applications : "entity_id, entity_type=job (no FK)"
     notes }o..o| research_opportunities : "entity_id, entity_type=research (no FK)"
     notes }o..o| contacts : "entity_id, entity_type=contact (no FK)"
+    nudge_snoozes }o..o| job_applications : "entity_id, entity_type=job (no FK)"
+    nudge_snoozes }o..o| research_opportunities : "entity_id, entity_type=research (no FK)"
+    nudge_snoozes }o..o| contacts : "entity_id, entity_type=contact (no FK)"
     reminders }o..o| job_applications : "related_id, related_type=job (no FK)"
     reminders }o..o| research_opportunities : "related_id, related_type=research (no FK)"
     notes }o..o| research_projects : "entity_id, entity_type=project (no FK)"
@@ -57,6 +64,9 @@ erDiagram
         string email UK
         string password_hash
         int token_version
+        string calendar_token_hash UK
+        boolean email_digest
+        date last_digest_on
         timestamptz created_at
         timestamptz updated_at
     }
@@ -90,6 +100,24 @@ erDiagram
         date deadline
         date follow_up_date
         timestamptz interview_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    job_interviews {
+        uuid id PK
+        uuid user_id FK
+        uuid job_id FK
+        string title
+        string interview_type
+        timestamptz scheduled_at
+        int duration_minutes
+        string location
+        string interviewers
+        string outcome
+        int rating
+        text questions
+        text notes
+        boolean thank_you_sent
         timestamptz created_at
         timestamptz updated_at
     }
@@ -211,6 +239,15 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    nudge_snoozes {
+        uuid id PK
+        uuid user_id FK
+        string entity_type
+        uuid entity_id
+        date until
+        timestamptz created_at
+        timestamptz updated_at
+    }
     activity_logs {
         uuid id PK
         uuid user_id FK
@@ -229,6 +266,13 @@ erDiagram
 Name, unique lowercase email, Argon2 hash and `token_version`. Changing the password increments
 `token_version`, which invalidates existing session tokens.
 
+- `calendar_token_hash`: SHA-256 hex digest of the private calendar feed token (`UNIQUE`, null
+  while the feed is disabled; added in migration `0008`).
+- `email_digest`: boolean opt-in for the daily email digest (default `false`; added in migration
+  `0009`).
+- `last_digest_on`: UTC date the last digest was sent, so a retried run does not send twice
+  (added in migration `0009`).
+
 ### job_applications
 
 - `status`: `wishlist` (default), `preparing`, `applied`, `assessment`, `interview`, `offer`,
@@ -246,6 +290,18 @@ Name, unique lowercase email, Argon2 hash and `token_version`. Changing the pass
 - Migration `0005` adds these. Its downgrade sets `employment_type` to NULL for rows using
   `co_op`, `apprenticeship`, `freelance` or `graduate_program` before restoring the old `CHECK`,
   and drops the new columns with their data.
+
+### job_interviews
+
+One interview round of a job application (added in migration `0010`). Deleted with its user or job
+(`ON DELETE CASCADE` on both `user_id` and `job_id`).
+
+- `interview_type`: `phone_screen`, `video`, `onsite`, `technical`, `behavioral`, `case_study`,
+  `take_home`, `panel`, `other` (default).
+- `outcome`: `pending` (default), `passed`, `not_passed`, `cancelled`.
+- `rating`: optional `1` to `5` (`rating IS NULL OR rating BETWEEN 1 AND 5`).
+- `duration_minutes`: optional `5` to `1440` (`duration_minutes IS NULL OR duration_minutes BETWEEN 5 AND 1440`).
+- Each enum and range column has a `CHECK` constraint.
 
 ### research_opportunities
 
@@ -298,6 +354,17 @@ set or both null (a `CHECK` constraint). A reminder due right now counts as upco
 `entity_type` is `job`, `research`, `project` or `contact`. `kind` is `note` (default), `interview_feedback`
 or `communication`. A note stays on the record it was written on.
 
+### nudge_snoozes
+
+Hides one record's follow-up nudge until `until` (a date; added in migration `0009`).
+
+- `entity_type` (`CHECK` in `job`, `research`, `contact`) and `entity_id` form a polymorphic link
+  with no foreign key.
+- Unique constraint `uq_nudge_snoozes_entity` on `(user_id, entity_type, entity_id)` so snoozing
+  again moves `until`.
+- Cleaned up in the same transaction when the parent job, research opportunity or contact is
+  deleted (`app/modules/entities.py`).
+
 ### activity_logs
 
 Append-only history written by the services in the same transaction as the change. `action` is one
@@ -312,6 +379,7 @@ deadline changes, so history stays readable after the item is deleted. Timestamp
 | Table | Index |
 |---|---|
 | `job_applications`, `research_opportunities` | `(user_id, status)`, `(user_id, deadline)`, `(user_id, created_at)` |
+| `job_interviews` | `ix_job_interviews_job_user (job_id, user_id)`, `ix_job_interviews_user_scheduled (user_id, scheduled_at)` |
 | `research_projects` | `(user_id, stage)`, `(user_id, created_at)`, `(user_id, target_date)` |
 | `project_submissions` | `(user_id, project_id)`, `(user_id, status, paper_deadline)`, `(user_id, status, abstract_deadline)` |
 | `project_milestones` | `(user_id, project_id)`, `(user_id, is_done, due_date)` |

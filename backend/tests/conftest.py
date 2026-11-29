@@ -2,14 +2,22 @@ import os
 from collections.abc import Iterator
 from typing import Any
 
-# Settings must be in place before the app modules are imported.
+from app.core.config import Settings, get_settings
+
+# Isolate tests from any repo-root .env or shell variables before app modules are imported.
+Settings.model_config["env_file"] = None
+Settings.model_rebuild(force=True)
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+psycopg://careerlab:careerlab@localhost:5433/careerlab_test",
 )
+for _f in Settings.model_fields:
+    if _f not in ("DATABASE_URL", "COOKIE_SECURE"):
+        os.environ.pop(_f, None)
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
-os.environ.setdefault("JWT_SECRET", "test-only-secret-not-for-real-use-0123456789")
+os.environ["JWT_SECRET"] = "test-only-secret-not-for-real-use-0123456789"
 os.environ["COOKIE_SECURE"] = "false"
+get_settings.cache_clear()
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
