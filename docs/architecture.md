@@ -31,19 +31,25 @@ flowchart TB
     Models --> Db[("PostgreSQL")]
 ```
 
-- **Domains:** `auth`, `jobs`, `research`, `projects`, `contacts`, `reminders`, `notes`,
-  `activity`, `dashboard`. `research` is positions and programs to apply to; `projects` is the
-  user's own research, with its submissions and milestones.
+- **Domains:** `auth`, `jobs`, `interviews`, `research`, `projects`, `contacts`, `reminders`,
+  `notes`, `nudges`, `calendar`, `digest`, `activity`, `dashboard`. `interviews` stores rounds
+  per job; `research` is positions and programs to apply to; `projects` is the user's own
+  research, with its submissions and milestones; `nudges` tracks quiet applications and
+  contacts with snoozes; `calendar` serves the private iCalendar feed; and `digest` builds and
+  sends daily summary emails.
 - **Routers contain no queries.** They validate input, call one service function and return
   the result.
 - **Every service function takes the current user** and filters by `user_id`. A record that is
   missing or belongs to someone else raises `404`, so the API does not reveal that it exists.
 - **Shared code** is in `app/core/`: settings, the database engine, the error envelope, list
-  pagination and sorting, password hashing and tokens, and the in-memory rate limiter.
-- **Polymorphic links** (notes, reminders, contact links and activity rows pointing at a job,
-  research opportunity, research project or contact; contact links do not accept projects) cannot use foreign keys. `app/modules/entities.py` checks that
-  the target belongs to the user before a link is created, and removes the dependents when the
-  target is deleted.
+  pagination and sorting, all-or-nothing bulk helpers, password hashing and tokens, and the
+  in-memory rate limiter.
+- **Polymorphic links** (notes, reminders, contact links, nudge snoozes and activity rows pointing
+  at a job, research opportunity, research project or contact; contact links do not accept
+  projects, and nudge snoozes apply to jobs, research and contacts) cannot use foreign keys.
+  `app/modules/entities.py` checks that the target belongs to the user before a link is created,
+  and removes the dependents (`notes`, `reminders`, `contact_links` and `nudge_snoozes`) when
+  the target is deleted.
 - **Activity logs** are written by the services in the same transaction as the change they
   describe. The dashboard reads them back. Rows are never updated or deleted by the app.
 - **Migrations** are Alembic scripts in `backend/alembic/versions/`. The Docker image runs
@@ -75,18 +81,27 @@ sequenceDiagram
 - Passwords are hashed with Argon2.
 - Login sets `careerlab_session`, a signed JWT (HS256) in an `HttpOnly`, `SameSite=Lax` cookie
   that expires after 7 days. It is `Secure` when `COOKIE_SECURE=true`.
+- When `GOOGLE_CLIENT_ID` is configured, `POST /auth/google` verifies Google ID tokens against
+  Google's JWKS and signs in (or creates) the account by verified email, setting the same session
+  cookie.
 - The token carries the user's `token_version`. Changing the password increments it, which signs
   out every other device.
-- `POST`, `PATCH` and `DELETE` need the header `X-Requested-With: CareerLab`, otherwise the API
-  returns `403`.
-- The login and register endpoints are rate limited in memory. See [api.md](api.md).
+- `POST`, `PUT`, `PATCH` and `DELETE` need the header `X-Requested-With: CareerLab`, otherwise
+  the API returns `403`.
+- Non-session endpoints carry their own credentials: `GET /calendar/{token}.ics` matches the
+  SHA-256 hash of the secret URL token against `users.calendar_token_hash`,
+  `/notifications/email/unsubscribe` verifies a signed HS256 unsubscribe JWT (`JWT_SECRET`), and
+  `POST /internal/digests` requires `Authorization: Bearer <CRON_SECRET>`.
+- The login, Google sign-in, register, password-change and `.ics` feed endpoints are rate limited
+  in memory. See [api.md](api.md).
 
 ## Frontend
 
 `frontend/` is a Next.js App Router app.
 
-- `app/(auth)/` holds the login and register pages. `app/(app)/` holds everything behind login,
-  inside a shared shell with the sidebar and header bell.
+- `app/(auth)/` holds the login and register pages (including optional Google sign-in when
+  `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set). `app/(app)/` holds everything behind login,
+  inside a shared shell with the sidebar, command palette, keyboard shortcuts and header bell.
 - `proxy.ts` redirects visitors without a session cookie to `/login`. It only checks that the
   cookie exists. The API is the real authority, and the client sends the user to login when the
   API answers `401`.
@@ -96,12 +111,17 @@ sequenceDiagram
   empty state and an error state with a retry button.
 - List filters, sort order, page and view (table or Kanban) are kept in the URL.
 - Date-only comparisons ("due today") use the browser's local date, sent as `today` on the
-  dashboard summary, the upcoming deadlines and the contacts follow-up filter. The API only
-  knows UTC, so it accepts a date within one day of UTC and falls back to the UTC date.
+  dashboard summary, upcoming deadlines, overdue research, nudges, projects and the contacts
+  follow-up filter. The API only knows UTC, so it accepts a date within one day of UTC and falls
+  back to the UTC date.
 - A `2xx` response that is not JSON (a hosting page for a sleeping server) becomes an
   `ApiError` with status `502`, which gets the same retry as other gateway errors.
 - Kanban drag and drop uses dnd-kit. A move updates the card at once and rolls back with an error
   message if the save fails.
+- Keyboard shortcuts (`components/keyboard-shortcuts.tsx`, `?` for help, `g` navigation, `c`
+  create, `f` search, `j`/`k`/`Enter`/`x`/`Esc` row navigation and selection), the command palette
+  (`⌘K` / `Ctrl+K` / `/`, `components/command-palette.tsx`) and the floating bulk actions bar
+  (`components/bulk-actions.tsx`) work across the signed-in app.
 - The security headers `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy` are set
   in `next.config.ts`.
 
@@ -115,3 +135,5 @@ sequenceDiagram
 - `.github/workflows/ci.yml` runs backend lint, type checks and tests, the frontend lint,
   type check and build, a gitleaks scan of the full history, and on pull requests the Playwright
   end-to-end suite against the full Compose stack.
+- `.github/workflows/digest.yml` triggers daily at 07:00 UTC (and via `workflow_dispatch`) to call
+  `POST /api/v1/internal/digests` using the `DIGEST_URL` and `CRON_SECRET` Actions secrets.

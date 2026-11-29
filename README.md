@@ -14,7 +14,7 @@ The screenshots in this repo use invented data from the demo seed script.
 
 ## Features
 
-- Register, log in, log out, edit your profile and change your password.
+- Register, log in (or sign in with Google when configured), log out, edit your profile and change your password.
 - Create, view, edit and delete job applications, research opportunities, contacts,
   reminders and notes.
 - Move jobs and research opportunities between statuses from a form or by dragging cards
@@ -29,10 +29,11 @@ The screenshots in this repo use invented data from the demo seed script.
   from a form or on a Kanban board.
 - Reminders have overdue, upcoming and completed views, with search and sorting. The header
   bell shows incomplete reminders that are overdue or due in the next 3 days.
-- A dashboard with eight summary numbers and an Active research projects card, job and
-  opportunity pipelines, upcoming deadlines (including submission deadlines and milestones), a
-  section for overdue reminders and research items (shown only when there are some) and recent activity, all
-  computed from the database on each request. "Today" is the browser's local date.
+- A dashboard with nine summary cards (including Active research projects), job and
+  opportunity pipelines, follow-up nudges, upcoming deadlines (including submission deadlines and
+  milestones), a section for overdue reminders and research items (shown only when there are
+  some) and recent activity, all computed from the database on each request. "Today" is the
+  browser's local date.
 - An analytics page with status charts and monthly application counts.
 - Search, filters, sorting and pagination on every list. Filters live in the URL.
 - Edit status, priority, stage and dates right in the jobs, research and projects tables.
@@ -46,6 +47,13 @@ The screenshots in this repo use invented data from the demo seed script.
   contacted today.
 - An opt-in daily email digest (Settings) of overdue items, the next 7 days and follow-ups,
   with a one-click unsubscribe. See [Email digest setup](#email-digest-setup).
+- Interview rounds on each job: type, date and length, where, interviewers, outcome, a 1 to 5
+  rating of how it went, the questions asked and whether a thank-you note was sent. The next
+  round is marked, and scheduled rounds appear in the calendar feed.
+- Keyboard shortcuts and command palette: press `⌘K` (or `Ctrl+K` / `/`) to search, jump or
+  create, or `?` for the shortcut list (`g` then a letter goes to a page, `c` creates, `f`
+  focuses search, and `j`, `k`, `Enter`, `x` and `Esc` move through, open, tick and clear
+  table rows).
 - An activity timeline on each job, research opportunity, research project and contact.
 - Light and dark themes, and layouts for desktop, tablet and phone widths.
 - Every record belongs to one user. Another user's record returns `404`.

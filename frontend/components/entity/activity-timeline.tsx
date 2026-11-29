@@ -27,8 +27,10 @@ export function describeActivity(a: Activity): string {
       const to = formatDateOnly(str(m.new));
       return to ? `Deadline ${from ? `changed from ${from} to ${to}` : `set to ${to}`}` : "Deadline removed";
     }
-    case "interview_scheduled":
-      return `Interview scheduled for ${formatDateTime(str(m.interview_at)) ?? "a new time"}`;
+    case "interview_scheduled": {
+      const round = str(m.round);
+      return `Interview scheduled for ${formatDateTime(str(m.interview_at)) ?? "a new time"}${round ? ` (${round})` : ""}`;
+    }
     case "contact_added":
       return `Contact added: ${str(m.contact_name) ?? "a contact"}`;
     case "stage_changed":

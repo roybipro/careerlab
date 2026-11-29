@@ -5,14 +5,16 @@ without the session cookie, so the URL itself carries a random secret. Only a SH
 secret is stored: the link is shown once when it is made, and resetting it makes a new one and
 stops the old one working.
 
-Only open work is listed: jobs and research opportunities that are still active, research
-projects that are not published or paused, submissions still being prepared, milestones not
-done and reminders not completed. Anything dated more than PAST_DAYS ago is left out so the
-feed stays small.
+Only open work is listed: jobs (with their interview rounds, unless cancelled) and research
+opportunities that are still active, research projects that are not published or paused,
+submissions still being prepared, milestones not done and reminders not completed. Anything
+dated more than PAST_DAYS ago is left out so the feed stays small.
 """
 
 import hashlib
+import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -22,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import not_found
 from app.modules.auth.models import User
 from app.modules.dashboard.service import INACTIVE_JOB_STATUSES, INACTIVE_RESEARCH_STATUSES
+from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.jobs.models import JobApplication
 from app.modules.projects.models import (
     INACTIVE_STAGES,
@@ -81,13 +84,31 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
     since = now - timedelta(days=PAST_DAYS)
     events: list[Event] = []
 
-    jobs = db.scalars(
-        select(JobApplication).where(
-            JobApplication.user_id == user.id,
-            JobApplication.status.notin_(INACTIVE_JOB_STATUSES),
+    jobs = {
+        j.id: j
+        for j in db.scalars(
+            select(JobApplication).where(
+                JobApplication.user_id == user.id,
+                JobApplication.status.notin_(INACTIVE_JOB_STATUSES),
+            )
         )
+    }
+    jobs_with_rounds: set[uuid.UUID] = (
+        set(
+            db.scalars(
+                select(JobInterview.job_id)
+                .where(
+                    JobInterview.user_id == user.id,
+                    JobInterview.job_id.in_(jobs),
+                    JobInterview.outcome != InterviewOutcome.cancelled,
+                )
+                .distinct()
+            )
+        )
+        if jobs
+        else set()
     )
-    for job in jobs:
+    for job in jobs.values():
         name = f"{job.company_name}: {job.position_title}"
         if job.deadline and job.deadline >= since_day:
             events.append(Event(f"job-deadline-{job.id}", f"Deadline: {name}", job.deadline))
@@ -95,7 +116,7 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
             events.append(
                 Event(f"job-follow-up-{job.id}", f"Follow up: {name}", job.follow_up_date)
             )
-        if job.interview_at and job.interview_at >= since:
+        if job.interview_at and job.interview_at >= since and job.id not in jobs_with_rounds:
             events.append(
                 Event(
                     f"job-interview-{job.id}",
@@ -103,6 +124,34 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
                     job.interview_at,
                     INTERVIEW_LENGTH,
                     job.location,
+                )
+            )
+
+    if jobs:
+        rounds = db.scalars(
+            select(JobInterview).where(
+                JobInterview.user_id == user.id,
+                JobInterview.job_id.in_(jobs),
+                JobInterview.scheduled_at >= since,
+                JobInterview.outcome != InterviewOutcome.cancelled,
+            )
+        )
+        for interview in rounds:
+            job = jobs[interview.job_id]
+            assert interview.scheduled_at is not None
+            length = (
+                timedelta(minutes=interview.duration_minutes)
+                if interview.duration_minutes
+                else INTERVIEW_LENGTH
+            )
+            details = [d for d in (interview.location, interview.interviewers) if d]
+            events.append(
+                Event(
+                    f"interview-{interview.id}",
+                    f"Interview: {interview.title} ({job.company_name}: {job.position_title})",
+                    interview.scheduled_at,
+                    length,
+                    "\n".join(details) or None,
                 )
             )
 
@@ -216,10 +265,16 @@ def _sort_key(value: date | datetime) -> datetime:
 # --- iCalendar text ---------------------------------------------------------------------------
 
 
+_UNICODE_NEWLINES = re.compile(r"[\x85\u2028\u2029]")
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def _escape(text: str) -> str:
-    # RFC 5545 3.3.11: backslash, semicolon, comma and newlines are escaped in TEXT values.
+    # RFC 5545 3.3.11: backslash, semicolon, comma and newlines are escaped in TEXT values;
+    # Unicode line separators become newlines and disallowed C0/DEL controls are stripped.
+    cleaned = _CONTROL_CHARS.sub("", _UNICODE_NEWLINES.sub("\n", text))
     return (
-        text.replace("\\", "\\\\")
+        cleaned.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
         .replace("\r\n", "\\n")

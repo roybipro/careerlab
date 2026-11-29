@@ -55,7 +55,7 @@ const schema = z
     application_date: z.string(),
     deadline: z.string(),
     follow_up_date: z.string(),
-    interview_at: z.string(),
+    interview_at: z.string().refine((v) => v.trim() === "" || fromDatetimeLocal(v.trim()) !== null, "Enter a valid date and time"),
     resume_version: z.string().max(500, "At most 500 characters"),
     cover_letter_ref: z.string().max(50_000),
     job_description: z.string().max(50_000),

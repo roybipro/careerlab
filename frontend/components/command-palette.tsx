@@ -6,6 +6,7 @@ import { Briefcase, Contact, CornerDownLeft, FlaskConical, FolderKanban, Loader2
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { isTyping, overlayOpen } from "@/components/keyboard-shortcuts";
 import { NAV_ITEMS } from "@/components/nav-items";
 import { CREATE_ITEMS, useQuickCreate } from "@/components/quick-create";
 import { api } from "@/lib/api";
@@ -166,6 +167,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 setActive(0);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
                   setActive(Math.min(current + 1, commands.length - 1));
@@ -241,14 +243,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 export function useCommandPaletteShortcut(toggle: () => void, show: () => void) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         toggle();
         return;
       }
-      const el = e.target as HTMLElement | null;
-      const typing = el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === "/" && !e.defaultPrevented && !overlayOpen() && !isTyping(e.target as Element) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         show();
       }

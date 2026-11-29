@@ -254,13 +254,13 @@ def test_job_interview_at_with_an_extreme_year_returns_422(ana: TestClient, valu
 # ---- OpenAPI declares the CSRF header on unsafe operations only
 
 
-def test_openapi_declares_the_csrf_header_on_post_patch_and_delete_only(client: TestClient) -> None:
+def test_openapi_declares_the_csrf_header_on_unsafe_methods_only(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
     checked = set()
     for path, item in schema["paths"].items():
         for method, operation in item.items():
             names = [p["name"] for p in operation.get("parameters", []) if p["in"] == "header"]
-            if method in ("post", "patch", "delete"):
+            if method in ("post", "put", "patch", "delete"):
                 assert names.count("X-Requested-With") == 1, (method, path)
                 param = next(p for p in operation["parameters"] if p["name"] == "X-Requested-With")
                 assert param["required"] is True
@@ -268,7 +268,7 @@ def test_openapi_declares_the_csrf_header_on_post_patch_and_delete_only(client: 
             else:
                 assert "X-Requested-With" not in names, (method, path)
             checked.add(method)
-    assert {"get", "post", "patch", "delete"} <= checked
+    assert {"get", "post", "put", "patch", "delete"} <= checked
     # The schema is built once; a second request must not add the header again.
     again = client.get("/openapi.json").json()
     assert again == schema

@@ -31,14 +31,39 @@ export function toDatetimeLocal(value: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const DATETIME_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
 /** <input type="datetime-local"> value (no offset) -> UTC ISO string with an offset, as the API requires. */
-export function fromDatetimeLocal(value: string): string {
-  return new Date(value).toISOString();
+export function fromDatetimeLocal(value: string): string | null {
+  const m = DATETIME_LOCAL.exec(value.trim());
+  if (!m) return null;
+  const [, ys, mos, das, hs, mis, ss] = m;
+  const y = Number(ys);
+  const mo = Number(mos);
+  const da = Number(das);
+  const h = Number(hs);
+  const mi = Number(mis);
+  const s = ss ? Number(ss) : 0;
+  if (mo < 1 || mo > 12 || da < 1 || h > 23 || mi > 59 || s > 59) return null;
+  const d = new Date(y, mo - 1, da, h, mi, s);
+  if (y < 100) d.setFullYear(y, mo - 1, da);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== da) {
+    return null;
+  }
+  return d.toISOString();
 }
 
-/** Stored URLs are only rendered as links when they start with http(s). */
-export function safeHttpUrl(value: string | null | undefined): string | null {
-  return value && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+/** Stored URLs are only rendered as links when they are valid http(s) URLs without whitespace. */
+export function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  try {
+    const u = new URL(trimmed);
+    return (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname) ? u.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 const PERIOD_SUFFIX: Record<string, string> = { hourly: " / hour", monthly: " / month", yearly: " / year", stipend: " (stipend)" };

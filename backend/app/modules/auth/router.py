@@ -25,6 +25,7 @@ _register_global_limiter = RateLimiter(
 )
 _login_ip_limiter = RateLimiter(limit=10, window_seconds=60)
 _login_email_limiter = RateLimiter(limit=5, window_seconds=60)
+_change_password_limiter = RateLimiter(limit=5, window_seconds=60)
 
 
 def _set_session_cookie(response: Response, user: User) -> None:
@@ -91,5 +92,6 @@ def update_me(body: ProfileUpdateIn, user: CurrentUser, db: DbSession) -> User:
 def change_password(
     body: ChangePasswordIn, response: Response, user: CurrentUser, db: DbSession
 ) -> None:
+    _change_password_limiter.check(str(user.id))
     service.change_password(db, user, body.current_password, body.new_password)
     _set_session_cookie(response, user)

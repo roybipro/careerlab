@@ -12,13 +12,13 @@ a phone-width window for the last step.
 
 | Time | Screen | Say and do |
 |---|---|---|
-| 0:00 to 0:10 | Login page, then dashboard | "CareerLab is one place for job applications, research opportunities, contacts and deadlines." Sign in. The dashboard loads. |
-| 0:10 to 0:30 | Dashboard | Point at the eight summary cards. "These numbers come from live queries, not stored counts." Show the job and opportunity pipelines, then the upcoming deadlines and recent activity lists. Click the bell: "It shows reminders that are overdue or due in the next three days." |
-| 0:30 to 0:50 | Job Applications, Kanban | Open **Job Applications** and switch to **Kanban**. Drag a card from Applied to Interview. "The card moves at once and rolls back with a message if the save fails." Open a card's menu: "Every card has a status menu, so it works from the keyboard." |
-| 0:50 to 1:05 | Job detail | Open the card. Show the details, notes by kind, linked contact, reminder and the activity timeline. "The timeline shows the status change I just made." |
+| 0:00 to 0:10 | Login page, then dashboard | "CareerLab is one place for job applications, research opportunities, contacts and deadlines." Sign in (email/password, or Google when configured). The dashboard loads. |
+| 0:10 to 0:30 | Dashboard | Point at the nine summary cards. "These numbers come from live queries, not stored counts." Show the **Worth a follow-up** nudges card (snooze one or mark a contact as contacted today), the job and opportunity pipelines, upcoming deadlines and recent activity. Click the bell: "It shows reminders that are overdue or due in the next three days." |
+| 0:30 to 0:50 | Job Applications, Table & Kanban | Open **Job Applications**, tick two rows to show the floating bulk actions bar, then clear and switch to **Kanban**. Drag a card from Applied to Interview. "The card moves at once and rolls back with a message if the save fails." Open a card's menu: "Every card has a status menu, so it works from the keyboard." |
+| 0:50 to 1:05 | Job detail & interview rounds | Open **Fernwood Analytics** (or **Quillstone Systems**). Show the **Interview rounds** panel (a passed round with rating/questions/thank-you sent and an upcoming `Next` round with `Join link`), notes by kind, linked contact, reminder and the activity timeline. |
 | 1:05 to 1:20 | Research Opportunities, detail | Open **Graduate Research Program in Machine Learning**. Tick a document in the checklist: "2 of 5 ready" becomes "3 of 5". "This is a program I apply to." |
-| 1:20 to 1:45 | Research Projects, detail | Open **Research Projects**, then **Adaptive Sampling for Sparse Sensor Networks**. "This is my own paper. One venue rejected it and I planned another." Show the two submissions and the reviewer feedback. Tick a milestone: "2 of 4 done" becomes "3 of 4". Back on the dashboard, point at the project's deadlines in Upcoming deadlines. |
-| 1:45 to 1:50 | Reminders | Open **Reminders**. Complete the overdue reminder. The number on the header bell drops by one. |
+| 1:20 to 1:40 | Research Projects, detail | Open **Research Projects**, then **Adaptive Sampling for Sparse Sensor Networks**. "This is my own paper. One venue rejected it and I planned another." Show the two submissions and the reviewer feedback. Tick a milestone: "2 of 4 done" becomes "3 of 4". Back on the dashboard, point at the project's deadlines in Upcoming deadlines. |
+| 1:40 to 1:50 | Reminders & shortcuts | Open **Reminders**. Complete the overdue reminder so the header bell drops by one. Press `?` to open the keyboard shortcuts dialog (or `⌘K` / `/` for the command palette). |
 | 1:50 to 2:00 | Phone width, then API docs | Shrink the window to phone width: the sidebar becomes a menu and the Kanban scrolls sideways. Then open `/docs` on the API: "Every endpoint is documented, and every record belongs to one user." |
 
 ## Before you record
