@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.modules.activity.models import ActivityLog
 from app.modules.contacts.models import Contact
 from app.modules.dashboard import service as dashboard_service
+from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.jobs.models import JobApplication
 from app.modules.projects.models import (
     ProjectMilestone,
@@ -100,6 +101,23 @@ def test_seed_fills_the_account_and_a_second_run_changes_nothing(
     summary = dashboard_service.summary(db, user)
     assert summary["upcoming_deadlines"] > 0
     assert summary["interviews_scheduled"] > 0
+
+    research_rounds = db.scalars(
+        select(JobInterview).where(
+            JobInterview.user_id == user.id, JobInterview.research_id.is_not(None)
+        )
+    ).all()
+    assert len(research_rounds) == 2
+    assert any(
+        r.outcome == InterviewOutcome.passed and r.questions and r.rating is not None
+        for r in research_rounds
+    )
+    assert any(
+        r.outcome == InterviewOutcome.pending
+        and r.location is not None
+        and r.location.startswith("https://")
+        for r in research_rounds
+    )
 
     # Research projects: one is published, so it is not active.
     assert count(ResearchProject) == 4

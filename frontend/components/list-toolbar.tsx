@@ -80,6 +80,7 @@ export function useListParams() {
 
   /** Empty or null removes a parameter. The page resets to 1 unless `page` is being set. */
   function update(changes: Record<string, string | null>) {
+    if (window.location.pathname !== pathname) return;
     // Read the live URL, not the render-time one, so a debounced update never undoes a newer one.
     const next = new URLSearchParams(window.location.search);
     for (const [key, value] of Object.entries(changes)) {
@@ -88,7 +89,9 @@ export function useListParams() {
     }
     if (!("page" in changes)) next.delete("page");
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    const target = qs ? `${pathname}?${qs}` : pathname;
+    if (`${window.location.pathname}${window.location.search}` === target) return;
+    router.replace(target, { scroll: false });
   }
 
   return { get, page, view, update };

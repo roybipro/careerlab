@@ -473,3 +473,43 @@ def test_today_more_than_a_day_from_utc_returns_422(ana, path, offset):
 def test_today_that_is_not_a_date_returns_422(ana):
     r = ana.get(f"{DASHBOARD}/summary", params={"today": "tomorrow"})
     assert r.status_code == 422
+
+
+def test_summary_counts_research_with_future_non_cancelled_rounds(db):
+    from app.modules.interviews.models import InterviewOutcome, JobInterview
+
+    user = make_user(db)
+    active = add(db, user, "research")
+    cancelled_only = add(db, user, "research")
+    past_only = add(db, user, "research")
+    db.add_all(
+        [
+            JobInterview(
+                user_id=user.id,
+                research_id=active.id,
+                title="R1",
+                scheduled_at=NOW + timedelta(hours=3),
+            ),
+            JobInterview(
+                user_id=user.id,
+                research_id=active.id,
+                title="R2",
+                scheduled_at=NOW + timedelta(days=5),
+            ),
+            JobInterview(
+                user_id=user.id,
+                research_id=cancelled_only.id,
+                title="Cancelled",
+                scheduled_at=NOW + timedelta(days=2),
+                outcome=InterviewOutcome.cancelled,
+            ),
+            JobInterview(
+                user_id=user.id,
+                research_id=past_only.id,
+                title="Past",
+                scheduled_at=NOW - timedelta(hours=1),
+            ),
+        ]
+    )
+    db.commit()
+    assert service.summary(db, user, NOW)["interviews_scheduled"] == 1

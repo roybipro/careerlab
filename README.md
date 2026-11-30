@@ -47,13 +47,15 @@ The screenshots in this repo use invented data from the demo seed script.
   contacted today.
 - An opt-in daily email digest (Settings) of overdue items, the next 7 days and follow-ups,
   with a one-click unsubscribe. See [Email digest setup](#email-digest-setup).
-- Interview rounds on each job: type, date and length, where, interviewers, outcome, a 1 to 5
-  rating of how it went, the questions asked and whether a thank-you note was sent. The next
-  round is marked, and scheduled rounds appear in the calendar feed.
+- Interview rounds on both job applications and research opportunities: type, date and length,
+  where, interviewers, outcome, a 1 to 5 rating of how it went, the questions asked and whether a
+  thank-you note was sent. The next round is marked, scheduled rounds appear in the calendar feed,
+  and the `/interviews` hub brings together upcoming rounds and a searchable Question bank across
+  applications.
 - Keyboard shortcuts and command palette: press `⌘K` (or `Ctrl+K` / `/`) to search, jump or
-  create, or `?` for the shortcut list (`g` then a letter goes to a page, `c` creates, `f`
-  focuses search, and `j`, `k`, `Enter`, `x` and `Esc` move through, open, tick and clear
-  table rows).
+  create, or `?` for the shortcut list (`g` then a letter goes to a page — including `g` then `i`
+  for Interviews — `c` creates, `f` focuses search, and `j`, `k`, `Enter`, `x` and `Esc` move
+  through, open, tick and clear table rows).
 - An activity timeline on each job, research opportunity, research project and contact.
 - Light and dark themes, and layouts for desktop, tablet and phone widths.
 - Every record belongs to one user. Another user's record returns `404`.

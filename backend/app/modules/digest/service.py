@@ -25,15 +25,17 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.dashboard.service import (
     INACTIVE_JOB_STATUSES,
+    INACTIVE_RESEARCH_STATUSES,
     overdue_research,
     upcoming_deadlines,
 )
 from app.modules.digest import email
-from app.modules.entities import job_label
+from app.modules.entities import job_label, research_label
 from app.modules.interviews.models import InterviewOutcome, JobInterview
 from app.modules.jobs.models import JobApplication
 from app.modules.nudges.service import list_nudges
 from app.modules.reminders.models import Reminder
+from app.modules.research.models import ResearchOpportunity
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +206,32 @@ def build_digest(db: Session, user: User, now: datetime | None = None) -> Digest
                     f"{interview.title} ({job_label(job)})",
                     f"Interview, {_day(interview.scheduled_at)}",
                     _path("job", job.id),
+                ),
+            )
+        )
+    for interview, research in db.execute(
+        select(JobInterview, ResearchOpportunity)
+        .join(ResearchOpportunity, ResearchOpportunity.id == JobInterview.research_id)
+        .where(
+            JobInterview.user_id == user.id,
+            ResearchOpportunity.user_id == user.id,
+            ResearchOpportunity.status.notin_(INACTIVE_RESEARCH_STATUSES),
+            JobInterview.outcome != InterviewOutcome.cancelled,
+            JobInterview.scheduled_at > now,
+            JobInterview.scheduled_at <= horizon,
+        )
+        .order_by(JobInterview.scheduled_at, JobInterview.id)
+        .limit(SECTION_LIMIT)
+    ):
+        assert interview.scheduled_at is not None
+        upcoming.append(
+            (
+                interview.scheduled_at.astimezone(UTC),
+                len(upcoming),
+                Line(
+                    f"{interview.title} ({research_label(research)})",
+                    f"Interview, {_day(interview.scheduled_at)}",
+                    _path("research", research.id),
                 ),
             )
         )

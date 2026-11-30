@@ -57,6 +57,7 @@ def list_nudges(db: Session, user: User, today: date) -> list[dict[str, Any]]:
     )
     has_interview = exists().where(
         JobInterview.job_id == JobApplication.id,
+        JobInterview.user_id == user.id,
         JobInterview.outcome != InterviewOutcome.cancelled,
     )
     for job, since in db.execute(
@@ -83,11 +84,17 @@ def list_nudges(db: Session, user: User, today: date) -> list[dict[str, Any]]:
     research_since = func.coalesce(
         ResearchOpportunity.application_date, cast(ResearchOpportunity.updated_at, Date)
     )
+    has_research_interview = exists().where(
+        JobInterview.research_id == ResearchOpportunity.id,
+        JobInterview.user_id == user.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+    )
     for item, since in db.execute(
         select(ResearchOpportunity, research_since).where(
             ResearchOpportunity.user_id == user.id,
             ResearchOpportunity.status.in_(WAITING_RESEARCH_STATUSES),
             research_since <= cutoff,
+            ~has_research_interview,
             _not_snoozed(user, "research", ResearchOpportunity.id, today),
         )
     ):

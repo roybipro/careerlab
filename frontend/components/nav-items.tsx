@@ -1,4 +1,4 @@
-import { BarChart3, Bell, Briefcase, FlaskConical, FolderKanban, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bell, Briefcase, FlaskConical, FolderKanban, LayoutDashboard, MessagesSquare, Settings, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; /** Short label for the phone tab bar. */ short?: string };
 
@@ -11,6 +11,7 @@ export const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
       { href: "/jobs", label: "Job Applications", short: "Jobs", icon: Briefcase },
       { href: "/research", label: "Research Opportunities", short: "Research", icon: FlaskConical },
       { href: "/projects", label: "Research Projects", short: "Projects", icon: FolderKanban },
+      { href: "/interviews", label: "Interviews", icon: MessagesSquare },
     ],
   },
   {

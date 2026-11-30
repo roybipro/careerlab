@@ -33,10 +33,11 @@ flowchart TB
 
 - **Domains:** `auth`, `jobs`, `interviews`, `research`, `projects`, `contacts`, `reminders`,
   `notes`, `nudges`, `calendar`, `digest`, `activity`, `dashboard`. `interviews` stores rounds
-  per job; `research` is positions and programs to apply to; `projects` is the user's own
-  research, with its submissions and milestones; `nudges` tracks quiet applications and
-  contacts with snoozes; `calendar` serves the private iCalendar feed; and `digest` builds and
-  sends daily summary emails.
+  per job application or research opportunity and powers the cross-application `/interviews` hub
+  (upcoming rounds and searchable Question bank); `research` is positions and programs to apply
+  to; `projects` is the user's own research, with its submissions and milestones; `nudges` tracks
+  quiet applications and contacts with snoozes; `calendar` serves the private iCalendar feed; and
+  `digest` builds and sends daily summary emails.
 - **Routers contain no queries.** They validate input, call one service function and return
   the result.
 - **Every service function takes the current user** and filters by `user_id`. A record that is
@@ -118,10 +119,13 @@ sequenceDiagram
   `ApiError` with status `502`, which gets the same retry as other gateway errors.
 - Kanban drag and drop uses dnd-kit. A move updates the card at once and rolls back with an error
   message if the save fails.
-- Keyboard shortcuts (`components/keyboard-shortcuts.tsx`, `?` for help, `g` navigation, `c`
-  create, `f` search, `j`/`k`/`Enter`/`x`/`Esc` row navigation and selection), the command palette
-  (`⌘K` / `Ctrl+K` / `/`, `components/command-palette.tsx`) and the floating bulk actions bar
-  (`components/bulk-actions.tsx`) work across the signed-in app.
+- The `/interviews` hub brings together upcoming and past interview rounds across both job
+  applications and research opportunities, along with a searchable Question bank across
+  applications.
+- Keyboard shortcuts (`components/keyboard-shortcuts.tsx`, `?` for help, `g` navigation including
+  `g` then `i` for Interviews, `c` create, `f` search, `j`/`k`/`Enter`/`x`/`Esc` row navigation
+  and selection), the command palette (`⌘K` / `Ctrl+K` / `/`, `components/command-palette.tsx`)
+  and the floating bulk actions bar (`components/bulk-actions.tsx`) work across the signed-in app.
 - The security headers `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy` are set
   in `next.config.ts`.
 

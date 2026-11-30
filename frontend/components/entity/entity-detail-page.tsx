@@ -64,8 +64,12 @@ export function EntityDetailPage<T extends { id: string }>({
     onSuccess: () => {
       // Drop the detail first so nothing refetches a record that no longer exists.
       client.removeQueries({ queryKey: keys.detail(type, id) });
+      if (type === "job" || type === "research") {
+        client.removeQueries({ queryKey: keys.entityInterviews(type, id) });
+      }
       void client.invalidateQueries({ queryKey: [resource, "list"] });
       void client.invalidateQueries({ queryKey: ["link-options"] });
+      void client.invalidateQueries({ queryKey: keys.interviews });
       void client.invalidateQueries({ queryKey: ["reminders"] });
       void client.invalidateQueries({ queryKey: ["contacts"] });
       void client.invalidateQueries({ queryKey: keys.dashboard });

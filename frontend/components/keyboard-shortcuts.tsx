@@ -18,6 +18,7 @@ const GO: Record<string, { href: string; label: string }> = {
   j: { href: "/jobs", label: "Job applications" },
   r: { href: "/research", label: "Research opportunities" },
   p: { href: "/projects", label: "Research projects" },
+  i: { href: "/interviews", label: "Interviews" },
   c: { href: "/contacts", label: "Contacts" },
   m: { href: "/reminders", label: "Reminders" },
   a: { href: "/analytics", label: "Analytics" },

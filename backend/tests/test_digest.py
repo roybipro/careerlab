@@ -165,3 +165,53 @@ def test_render_lists_sections_and_links():
     assert "Hi Ana" in body_text and "Worth a follow-up" in body_text
     assert "Due in the next" not in body_text
     assert 'href="https://x/unsub"' in body_html
+
+
+def test_digest_includes_upcoming_active_research_interviews(ana, db: Session):
+    now = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
+    active = ana.post(
+        f"{API}/research", json={"title": "Vision RA", "organization": "ETH", "status": "interview"}
+    ).json()
+    closed = ana.post(
+        f"{API}/research",
+        json={"title": "Closed RA", "organization": "MIT", "status": "rejected"},
+    ).json()
+
+    ana.post(
+        f"{API}/research/{active['id']}/interviews",
+        json={
+            "title": "PI Zoom",
+            "scheduled_at": (now + timedelta(days=2)).isoformat(),
+        },
+    )
+    ana.post(
+        f"{API}/research/{active['id']}/interviews",
+        json={
+            "title": "Cancelled talk",
+            "scheduled_at": (now + timedelta(days=3)).isoformat(),
+            "outcome": "cancelled",
+        },
+    )
+    ana.post(
+        f"{API}/research/{active['id']}/interviews",
+        json={
+            "title": "Next month talk",
+            "scheduled_at": (now + timedelta(days=10)).isoformat(),
+        },
+    )
+    ana.post(
+        f"{API}/research/{closed['id']}/interviews",
+        json={
+            "title": "Rejected talk",
+            "scheduled_at": (now + timedelta(days=2)).isoformat(),
+        },
+    )
+
+    user = db.scalar(select(User))
+    assert user is not None
+    digest = service.build_digest(db, user, now)
+    assert len(digest.upcoming) == 1
+    line = digest.upcoming[0]
+    assert line.title == "PI Zoom (Vision RA (ETH))"
+    assert line.detail.startswith("Interview, ")
+    assert line.path == f"/research/{active['id']}"

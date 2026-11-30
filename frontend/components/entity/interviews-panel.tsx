@@ -1,53 +1,35 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Clock, ExternalLink, MapPin, MessagesSquare, Pencil, Plus, Star, Trash2, Users } from "lucide-react";
+import { CalendarClock, Clock, ExternalLink, MapPin, MessagesSquare, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DataState } from "@/components/data-state";
-import { InterviewFormDialog } from "@/components/jobs/interview-form";
+import { InterviewFormDialog } from "@/components/entity/interview-form";
+import { Stars, WRAP, interviewCollectionPath, relativeDate } from "@/components/entity/interview-parts";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { INTERVIEW_TYPES, optionLabel } from "@/lib/enums";
-import { daysFromToday, formatDateTime, safeHttpUrl } from "@/lib/format";
+import { formatDateTime, safeHttpUrl } from "@/lib/format";
 import { invalidateEntity, keys } from "@/lib/keys";
-import type { JobInterview } from "@/lib/types";
+import type { Interview, InterviewParentType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const WRAP = "[overflow-wrap:anywhere]";
-
-/** "in 3 days", "today", "2 days ago", by calendar day in the browser's time zone. */
-function relative(iso: string, now = new Date()): string {
-  const days = daysFromToday(iso, now);
-  if (days === 0) return "today";
-  if (days === 1) return "tomorrow";
-  if (days === -1) return "yesterday";
-  return days > 0 ? `in ${days} days` : `${-days} days ago`;
-}
-
-function Stars({ rating }: { rating: number }) {
-  return (
-    <span className="inline-flex items-center gap-0.5" role="img" aria-label={`Rated ${rating} out of 5`}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} className={cn("size-3.5", n <= rating ? "fill-tone-amber text-tone-amber" : "text-muted-foreground/60")} aria-hidden="true" />
-      ))}
-    </span>
-  );
-}
-
 function InterviewRow({
-  jobId,
+  entityType,
+  entityId,
   interview,
   isNext,
   now,
   onEdit,
   onDelete,
 }: {
-  jobId: string;
-  interview: JobInterview;
+  entityType: InterviewParentType;
+  entityId: string;
+  interview: Interview;
   isNext: boolean;
   now: Date;
   onEdit: () => void;
@@ -55,31 +37,35 @@ function InterviewRow({
 }) {
   const client = useQueryClient();
   const link = safeHttpUrl(interview.location);
-  const queryKey = keys.jobInterviews(jobId);
+  const basePath = interviewCollectionPath(entityType, entityId);
+  const queryKey = keys.entityInterviews(entityType, entityId);
   const mutationKey = [...queryKey, "thank-you"] as const;
   const counter = useRef(0);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
 
   const thankYou = useMutation({
     mutationKey,
-    mutationFn: (value: boolean) => api<JobInterview>(`/jobs/${jobId}/interviews/${interview.id}`, { method: "PATCH", body: { thank_you_sent: value } }),
+    mutationFn: (value: boolean) => api<Interview>(`${basePath}/${interview.id}`, { method: "PATCH", body: { thank_you_sent: value } }),
     onMutate: async (value) => {
       const seq = ++counter.current;
       await client.cancelQueries({ queryKey });
-      const previous = client.getQueryData<JobInterview[]>(queryKey)?.find((i) => i.id === interview.id)?.thank_you_sent ?? interview.thank_you_sent;
-      client.setQueryData<JobInterview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: value } : i)));
+      const previous = client.getQueryData<Interview[]>(queryKey)?.find((i) => i.id === interview.id)?.thank_you_sent ?? interview.thank_you_sent;
+      client.setQueryData<Interview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: value } : i)));
       return { previous, seq };
     },
     onError: (e, _value, context) => {
       if (counter.current === context?.seq && context !== undefined) {
-        client.setQueryData<JobInterview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: context.previous } : i)));
+        client.setQueryData<Interview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: context.previous } : i)));
         setOptimistic(null);
       }
       toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`);
     },
     onSettled: async (_data, _error, _value, context) => {
       if (client.isMutating({ mutationKey }) > 1) return;
-      await client.invalidateQueries({ queryKey });
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: keys.interviews }),
+      ]);
       if (counter.current === context?.seq) setOptimistic(null);
     },
   });
@@ -106,7 +92,7 @@ function InterviewRow({
               <span className="sr-only">When</span>
             </dt>
             <dd className="tabular-nums">
-              {formatDateTime(interview.scheduled_at)} <span className="text-xs text-muted-foreground">({relative(interview.scheduled_at, now)})</span>
+              {formatDateTime(interview.scheduled_at)} <span className="text-xs text-muted-foreground">({relativeDate(interview.scheduled_at, now)})</span>
             </dd>
           </div>
         ) : null}
@@ -197,19 +183,23 @@ function InterviewRow({
   );
 }
 
-/** The interview rounds of a job, in date order, with the next upcoming one marked. */
-export function InterviewsPanel({ jobId }: { jobId: string }) {
+/** The interview rounds of a job or research opportunity, in date order, with the next upcoming one marked. */
+export function InterviewsPanel({ entityType, entityId }: { entityType: InterviewParentType; entityId: string }) {
   const client = useQueryClient();
-  const query = useQuery({ queryKey: keys.jobInterviews(jobId), queryFn: () => api<JobInterview[]>(`/jobs/${jobId}/interviews`) });
+  const basePath = interviewCollectionPath(entityType, entityId);
+  const query = useQuery({
+    queryKey: keys.entityInterviews(entityType, entityId),
+    queryFn: () => api<Interview[]>(basePath),
+  });
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<JobInterview | null>(null);
-  const [deleting, setDeleting] = useState<JobInterview | null>(null);
+  const [editing, setEditing] = useState<Interview | null>(null);
+  const [deleting, setDeleting] = useState<Interview | null>(null);
 
   const remove = useMutation({
-    mutationFn: (i: JobInterview) => api<void>(`/jobs/${jobId}/interviews/${i.id}`, { method: "DELETE" }),
+    mutationFn: (i: Interview) => api<void>(`${basePath}/${i.id}`, { method: "DELETE" }),
     onSuccess: async () => {
       setDeleting(null);
-      await invalidateEntity(client, "job", jobId);
+      await invalidateEntity(client, entityType, entityId);
       toast.success("Interview deleted");
     },
     onError: (e) => {
@@ -241,14 +231,23 @@ export function InterviewsPanel({ jobId }: { jobId: string }) {
           {(data) => (
             <ul className="divide-y">
               {data.map((i) => (
-                <InterviewRow key={i.id} jobId={jobId} interview={i} isNext={i.id === next?.id} now={nowDate} onEdit={() => setEditing(i)} onDelete={() => setDeleting(i)} />
+                <InterviewRow
+                  key={i.id}
+                  entityType={entityType}
+                  entityId={entityId}
+                  interview={i}
+                  isNext={i.id === next?.id}
+                  now={nowDate}
+                  onEdit={() => setEditing(i)}
+                  onDelete={() => setDeleting(i)}
+                />
               ))}
             </ul>
           )}
         </DataState>
       </CardContent>
-      <InterviewFormDialog open={adding} onOpenChange={setAdding} jobId={jobId} />
-      {editing ? <InterviewFormDialog key={editing.id} open onOpenChange={(open) => !open && setEditing(null)} jobId={jobId} interview={editing} /> : null}
+      <InterviewFormDialog open={adding} onOpenChange={setAdding} entityType={entityType} entityId={entityId} />
+      {editing ? <InterviewFormDialog key={editing.id} open onOpenChange={(open) => !open && setEditing(null)} entityType={entityType} entityId={entityId} interview={editing} /> : null}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}

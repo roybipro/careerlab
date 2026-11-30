@@ -237,10 +237,11 @@ export type Nudge = {
   days: number;
 };
 
-/** One interview round of a job (GET /jobs/{id}/interviews). */
+/** One interview round of a job or research opportunity. */
 export type JobInterview = {
   id: string;
-  job_id: string;
+  job_id: string | null;
+  research_id: string | null;
   title: string;
   interview_type: string;
   scheduled_at: string | null;
@@ -255,4 +256,16 @@ export type JobInterview = {
   thank_you_sent: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type Interview = JobInterview;
+export type InterviewParentType = "job" | "research";
+export type InterviewView = "all" | "upcoming" | "past" | "questions";
+
+/** One row in the cross-application interview hub (GET /interviews). */
+export type InterviewListItem = Interview & {
+  parent_type: InterviewParentType;
+  parent_id: string;
+  parent_title: string;
+  parent_subtitle: string;
 };

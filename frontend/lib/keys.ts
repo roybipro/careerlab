@@ -9,7 +9,8 @@ import type { EntityType } from "@/lib/enums";
  *   ["research", "list", params]        ["research", "detail", id]
  *   ["projects", "list", params]        ["projects", "detail", id]   (list params include `today`)
  *   ["projects", "submissions", id]     ["projects", "milestones", id]
- *   ["jobs", "interviews", id]
+ *   ["jobs", id, "interviews"]          ["research", id, "interviews"]
+ *   ["interviews", "list", params]
  *   ["notes", entityType, entityId]
  *   ["activity", entityType, entityId]
  *   ["contacts", "linked", entityType, entityId]   ["contacts", "options", search]
@@ -32,8 +33,11 @@ export const keys = {
   contactOptions: (search: string) => ["contacts", "options", search] as const,
   projectSubmissions: (id: string) => ["projects", "submissions", id] as const,
   projectMilestones: (id: string) => ["projects", "milestones", id] as const,
-  // Under ["jobs"], so changing or deleting a job refreshes its rounds too.
-  jobInterviews: (id: string) => ["jobs", "interviews", id] as const,
+  // Under ["jobs"] or ["research"], so changing or deleting the parent refreshes its rounds too.
+  entityInterviews: (type: "job" | "research", id: string) => [type === "job" ? "jobs" : "research", id, "interviews"] as const,
+  jobInterviews: (jobId: string) => ["jobs", jobId, "interviews"] as const,
+  interviews: ["interviews"] as const,
+  interviewsList: (params: Record<string, unknown>) => ["interviews", "list", params] as const,
   reminders: (type: EntityType, id: string) => ["reminders", "related", type, id] as const,
   dashboard: ["dashboard"] as const,
   // `today` is part of the key for the date-sensitive parts, so a page left open across
@@ -50,6 +54,7 @@ export function invalidateEntity(client: QueryClient, type: EntityType, id: stri
     client.invalidateQueries({ queryKey: [RESOURCE[type]] }),
     // The contact link picker lists jobs and research, so it must not keep a stale list.
     client.invalidateQueries({ queryKey: ["link-options"] }),
+    client.invalidateQueries({ queryKey: keys.interviews }),
     client.invalidateQueries({ queryKey: ["activity", type, id] }),
     client.invalidateQueries({ queryKey: keys.dashboard }),
   ]);

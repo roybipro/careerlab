@@ -39,12 +39,17 @@ class InterviewOutcome(enum.StrEnum):
 
 
 class JobInterview(TimestampMixin, Base):
-    """One interview round of a job application. Deleted with its job (ON DELETE CASCADE)."""
+    """One interview round of a job or research opportunity. Deleted with its parent."""
 
     __tablename__ = "job_interviews"
     __table_args__ = (
         Index("ix_job_interviews_job_user", "job_id", "user_id"),
+        Index("ix_job_interviews_research_user", "research_id", "user_id"),
         Index("ix_job_interviews_user_scheduled", "user_id", "scheduled_at"),
+        CheckConstraint(
+            "(job_id IS NOT NULL) <> (research_id IS NOT NULL)",
+            name="ck_job_interviews_parent",
+        ),
         CheckConstraint(
             "rating IS NULL OR rating BETWEEN 1 AND 5", name="ck_job_interviews_rating"
         ),
@@ -56,8 +61,16 @@ class JobInterview(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
-    job_id: Mapped[uuid.UUID] = mapped_column(
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("job_applications.id", ondelete="CASCADE")
+    )
+    research_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "research_opportunities.id",
+            ondelete="CASCADE",
+            name="fk_job_interviews_research_id",
+        ),
     )
     # What the round is, e.g. "Recruiter screen" or "Round 2: system design".
     title: Mapped[str] = mapped_column(String(200))

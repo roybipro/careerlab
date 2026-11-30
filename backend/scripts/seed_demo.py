@@ -664,6 +664,42 @@ def seed(db: Session, password: str, today: date) -> User:
         [ResearchStatus.interested, ResearchStatus.applied, ResearchStatus.rejected],
     )
 
+    def research_interview(research_id: uuid.UUID, create: InterviewCreate) -> None:
+        interviews_service.create_research_interview(db, user, research_id, create)
+
+    research_interview(
+        westmarch_id,
+        InterviewCreate(
+            title="Introductory call with Dr. Wennick",
+            interview_type=InterviewType.video,
+            scheduled_at=_at(d(-6), 16),
+            duration_minutes=30,
+            location="https://meet.westmarch.example/genome-lab",
+            interviewers="Dr. Tobias Wennick",
+            outcome=InterviewOutcome.passed,
+            rating=5,
+            questions=(
+                "Prior experience with Python sequence pipelines, interest in single-cell "
+                "genomics, availability for the 12-week summer stay."
+            ),
+            notes="Walked through coursework projects; invited to meet the lab group next.",
+            thank_you_sent=True,
+        ),
+    )
+    research_interview(
+        westmarch_id,
+        InterviewCreate(
+            title="Genome Systems Group lab panel",
+            interview_type=InterviewType.panel,
+            scheduled_at=_at(d(4), 15),
+            duration_minutes=45,
+            location="https://meet.westmarch.example/genome-panel",
+            interviewers="Dr. Tobias Wennick, Dr. Soren Halvorsen",
+            outcome=InterviewOutcome.pending,
+            notes="15-minute presentation of a past data analysis project followed by lab Q&A.",
+        ),
+    )
+
     # --- Research projects ------------------------------------------------------------
     # The user's own work, unlike the opportunities above. Created in the first stage and then
     # moved, so the timeline shows real stage changes. Venues and colleges are invented.
