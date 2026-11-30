@@ -14,7 +14,11 @@ PostgreSQL 16, managed with Alembic migrations in `backend/alembic/versions/`. M
   reminders, contact links and nudge snoozes in the same transaction (and deleting a job or
   research opportunity also removes its interview rounds via `ON DELETE CASCADE`). Deleting a
   research project removes its submissions and milestones (foreign keys) and its notes and
-  reminders. Activity logs are kept.
+  reminders. Activity logs are kept when individual records are deleted.
+- Deleting a `users` row (`POST /auth/delete-account`) cascades across all 12 user-owned tables
+  (`job_applications`, `job_interviews`, `research_opportunities`, `research_projects`,
+  `project_submissions`, `project_milestones`, `contacts`, `contact_links`, `notes`, `reminders`,
+  `nudge_snoozes` and `activity_logs`) via `ON DELETE CASCADE`.
 
 ## ER diagram
 

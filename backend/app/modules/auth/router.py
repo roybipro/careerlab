@@ -8,6 +8,7 @@ from app.modules.auth import service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     ChangePasswordIn,
+    DeleteAccountIn,
     GoogleLoginIn,
     LoginIn,
     ProfileUpdateIn,
@@ -26,6 +27,7 @@ _register_global_limiter = RateLimiter(
 _login_ip_limiter = RateLimiter(limit=10, window_seconds=60)
 _login_email_limiter = RateLimiter(limit=5, window_seconds=60)
 _change_password_limiter = RateLimiter(limit=5, window_seconds=60)
+_delete_account_limiter = RateLimiter(limit=5, window_seconds=60)
 
 
 def _set_session_cookie(response: Response, user: User) -> None:
@@ -33,6 +35,16 @@ def _set_session_cookie(response: Response, user: User) -> None:
         COOKIE_NAME,
         create_token(user),
         max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().COOKIE_SECURE,
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        COOKIE_NAME,
         httponly=True,
         samesite="lax",
         secure=get_settings().COOKIE_SECURE,
@@ -69,13 +81,7 @@ def google_login(body: GoogleLoginIn, request: Request, response: Response, db: 
 
 @router.post("/logout", status_code=204)
 def logout(response: Response) -> None:
-    response.delete_cookie(
-        COOKIE_NAME,
-        httponly=True,
-        samesite="lax",
-        secure=get_settings().COOKIE_SECURE,
-        path="/",
-    )
+    _clear_session_cookie(response)
 
 
 @router.get("/me", response_model=UserOut)
@@ -95,3 +101,12 @@ def change_password(
     _change_password_limiter.check(str(user.id))
     service.change_password(db, user, body.current_password, body.new_password)
     _set_session_cookie(response, user)
+
+
+@router.post("/delete-account", status_code=204)
+def delete_account(
+    body: DeleteAccountIn, response: Response, user: CurrentUser, db: DbSession
+) -> None:
+    _delete_account_limiter.check(str(user.id))
+    service.delete_account(db, user, body.confirm_email)
+    _clear_session_cookie(response)

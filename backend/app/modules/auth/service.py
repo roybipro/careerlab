@@ -123,3 +123,21 @@ def change_password(db: Session, user: User, current_password: str, new_password
     user.password_hash = hash_password(new_password)
     user.token_version += 1
     db.commit()
+
+
+def delete_account(db: Session, user: User, confirm_email: str) -> None:
+    if confirm_email.strip().lower() != user.email.lower():
+        raise AppError(
+            422,
+            "validation_error",
+            "Email address does not match your account",
+            [
+                {
+                    "loc": ["body", "confirm_email"],
+                    "message": "Email address does not match your account",
+                    "type": "email_mismatch",
+                }
+            ],
+        )
+    db.delete(user)
+    db.commit()

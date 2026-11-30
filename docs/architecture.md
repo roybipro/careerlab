@@ -32,12 +32,13 @@ flowchart TB
 ```
 
 - **Domains:** `auth`, `jobs`, `interviews`, `research`, `projects`, `contacts`, `reminders`,
-  `notes`, `nudges`, `calendar`, `digest`, `activity`, `dashboard`. `interviews` stores rounds
-  per job application or research opportunity and powers the cross-application `/interviews` hub
-  (upcoming rounds and searchable Question bank); `research` is positions and programs to apply
+  `notes`, `nudges`, `calendar`, `digest`, `activity`, `dashboard`, `export`. `interviews` stores
+  rounds per job application or research opportunity and powers the cross-application `/interviews`
+  hub (upcoming rounds and searchable Question bank); `research` is positions and programs to apply
   to; `projects` is the user's own research, with its submissions and milestones; `nudges` tracks
-  quiet applications and contacts with snoozes; `calendar` serves the private iCalendar feed; and
-  `digest` builds and sends daily summary emails.
+  quiet applications and contacts with snoozes; `calendar` serves the private iCalendar feed;
+  `digest` builds and sends daily summary emails; and `export` generates full JSON workspace
+  archives and formula-safe CSV downloads.
 - **Routers contain no queries.** They validate input, call one service function and return
   the result.
 - **Every service function takes the current user** and filters by `user_id`. A record that is
@@ -93,8 +94,11 @@ sequenceDiagram
   SHA-256 hash of the secret URL token against `users.calendar_token_hash`,
   `/notifications/email/unsubscribe` verifies a signed HS256 unsubscribe JWT (`JWT_SECRET`), and
   `POST /internal/digests` requires `Authorization: Bearer <CRON_SECRET>`.
-- The login, Google sign-in, register, password-change and `.ics` feed endpoints are rate limited
-  in memory. See [api.md](api.md).
+- Account deletion (`POST /auth/delete-account`) requires confirming the account's email address,
+  removes the `users` row (cascading across all user-owned tables) and clears the session cookie.
+- The login, Google sign-in, register, password-change, account deletion, `.ics` feed and export
+  endpoints (`GET /account/export` and `GET /account/export/{dataset}.csv`) are rate limited in
+  memory. See [api.md](api.md).
 
 ## Frontend
 

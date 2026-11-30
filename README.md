@@ -34,7 +34,9 @@ The screenshots in this repo use invented data from the demo seed script.
   milestones), a section for overdue reminders and research items (shown only when there are
   some) and recent activity, all computed from the database on each request. "Today" is the
   browser's local date.
-- An analytics page with status charts and monthly application counts.
+- An analytics page with status charts, monthly activity counts, job and research conversion
+  funnels, interview performance metrics (pass rate, average rating and rounds by type), and a
+  job source breakdown.
 - Search, filters, sorting and pagination on every list. Filters live in the URL.
 - Edit status, priority, stage and dates right in the jobs, research and projects tables.
 - Bulk actions: tick rows in a table to change their status (or priority, or stage) or delete
@@ -47,13 +49,17 @@ The screenshots in this repo use invented data from the demo seed script.
   contacted today.
 - An opt-in daily email digest (Settings) of overdue items, the next 7 days and follow-ups,
   with a one-click unsubscribe. See [Email digest setup](#email-digest-setup).
+- Data export and account deletion (Settings): download a full workspace JSON archive or
+  individual CSVs (`jobs`, `research`, `interviews`, `projects` and `contacts`, with UTF-8 BOM
+  and spreadsheet formula-injection protection), or permanently delete your account.
 - Interview rounds on both job applications and research opportunities: type, date and length,
   where, interviewers, outcome, a 1 to 5 rating of how it went, the questions asked and whether a
   thank-you note was sent. The next round is marked, scheduled rounds appear in the calendar feed,
   and the `/interviews` hub brings together upcoming rounds and a searchable Question bank across
   applications.
-- Keyboard shortcuts and command palette: press `⌘K` (or `Ctrl+K` / `/`) to search, jump or
-  create, or `?` for the shortcut list (`g` then a letter goes to a page — including `g` then `i`
+- Keyboard shortcuts and command palette: press `⌘K` (or `Ctrl+K` / `/`) to search jobs,
+  research, interview rounds and questions, projects and contacts, jump to pages or create
+  records, or `?` for the shortcut list (`g` then a letter goes to a page — including `g` then `i`
   for Interviews — `c` creates, `f` focuses search, and `j`, `k`, `Enter`, `x` and `Esc` move
   through, open, tick and clear table rows).
 - An activity timeline on each job, research opportunity, research project and contact.
@@ -221,7 +227,7 @@ The digest is off until email is configured. Without it, Settings says email is 
   a single API instance.
 - A stolen session cookie stays valid until it expires after 7 days or the password changes.
 - Registration is open and emails are not verified, so an address is not confirmed as real.
-- Deletes are permanent. There is no trash, soft delete or account deletion.
+- Deletes are permanent (including account deletion in Settings). There is no trash or undo.
 - The email digest goes out once a day at 07:00 UTC for everyone, because the API has no user
   time zone. Its dates are UTC dates. In-app reminder alerts are still calculated when a page
   asks for them.

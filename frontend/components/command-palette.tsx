@@ -2,7 +2,7 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useQueries } from "@tanstack/react-query";
-import { Briefcase, Contact, CornerDownLeft, FlaskConical, FolderKanban, Loader2, Moon, Plus, Search, Sun, type LucideIcon } from "lucide-react";
+import { Briefcase, Contact, CornerDownLeft, Download, FlaskConical, FolderKanban, Loader2, MessagesSquare, Moon, Plus, Search, Sun, type LucideIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import { NAV_ITEMS } from "@/components/nav-items";
 import { CREATE_ITEMS, useQuickCreate } from "@/components/quick-create";
 import { api } from "@/lib/api";
 import { statusLabel } from "@/lib/enums";
-import type { Contact as ContactRecord, Job, Paginated, Project, Research } from "@/lib/types";
+import type { Contact as ContactRecord, InterviewListItem, Job, Paginated, Project, Research } from "@/lib/types";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn } from "@/lib/utils";
 
@@ -29,11 +29,12 @@ type Command = {
 const RECORD_SOURCES = [
   { key: "jobs", path: "/jobs", group: "Job applications", icon: Briefcase },
   { key: "research", path: "/research", group: "Research opportunities", icon: FlaskConical },
+  { key: "interviews", path: "/interviews", group: "Interviews", icon: MessagesSquare },
   { key: "projects", path: "/projects", group: "Research projects", icon: FolderKanban },
   { key: "contacts", path: "/contacts", group: "Contacts", icon: Contact },
 ] as const;
 
-type AnyRecord = Job | Research | Project | ContactRecord;
+type AnyRecord = Job | Research | InterviewListItem | Project | ContactRecord;
 
 function describe(key: (typeof RECORD_SOURCES)[number]["key"], r: AnyRecord): { label: string; hint: string } {
   if (key === "jobs") {
@@ -43,6 +44,10 @@ function describe(key: (typeof RECORD_SOURCES)[number]["key"], r: AnyRecord): { 
   if (key === "research") {
     const x = r as Research;
     return { label: x.title, hint: [x.organization, statusLabel(x.status)].filter(Boolean).join(" · ") };
+  }
+  if (key === "interviews") {
+    const iv = r as InterviewListItem;
+    return { label: `${iv.title} — ${iv.parent_title}`, hint: statusLabel(iv.outcome) };
   }
   if (key === "projects") {
     const p = r as Project;
@@ -114,13 +119,27 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         keywords: "theme dark light appearance",
         run: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
       },
+      {
+        id: "export-data",
+        group: "Preferences",
+        label: "Export your data",
+        icon: Download,
+        keywords: "export download backup json csv",
+        run: go("/settings#data-export"),
+      },
     ];
     const found: Command[] =
       needle.length >= 2
         ? RECORD_SOURCES.flatMap((s, i) =>
             (records[i].data?.items ?? []).map((r) => {
               const { label, hint } = describe(s.key, r);
-              return { id: `${s.key}-${r.id}`, group: s.group, label, hint, icon: s.icon, run: go(`${s.path}/${r.id}`) };
+              const href =
+                s.key === "interviews"
+                  ? (r as InterviewListItem).parent_type === "job"
+                    ? `/jobs/${(r as InterviewListItem).parent_id}`
+                    : `/research/${(r as InterviewListItem).parent_id}`
+                  : `${s.path}/${r.id}`;
+              return { id: `${s.key}-${r.id}`, group: s.group, label, hint, icon: s.icon, run: go(href) };
             }),
           )
         : [];

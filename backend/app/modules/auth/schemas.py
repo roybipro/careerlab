@@ -42,6 +42,12 @@ class ChangePasswordIn(BaseModel):
     new_password: NewPassword
 
 
+class DeleteAccountIn(BaseModel):
+    confirm_email: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)
+    ]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

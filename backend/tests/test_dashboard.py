@@ -15,7 +15,8 @@ from app.modules.activity.models import ActivityLog
 from app.modules.auth.models import User
 from app.modules.contacts.models import Contact
 from app.modules.dashboard import service
-from app.modules.jobs.models import JobApplication, JobStatus
+from app.modules.interviews.models import InterviewOutcome, InterviewType, JobInterview
+from app.modules.jobs.models import JobApplication, JobSource, JobStatus
 from app.modules.reminders.models import Reminder
 from app.modules.research.models import ResearchOpportunity, ResearchStatus
 from tests.conftest import register_user
@@ -193,6 +194,27 @@ def test_empty_account_returns_zeros_and_12_empty_months(db):
     assert {s["status"]: s["count"] for s in analytics["research_status"]} == {
         s.value: 0 for s in ResearchStatus
     }
+    assert analytics["funnel"] == {
+        "jobs_total": 0,
+        "jobs_applied": 0,
+        "jobs_interviewing": 0,
+        "jobs_offers": 0,
+        "research_total": 0,
+        "research_applied": 0,
+        "research_interviewing": 0,
+        "research_accepted": 0,
+    }
+    assert analytics["interviews"] == {
+        "total": 0,
+        "upcoming": 0,
+        "passed": 0,
+        "not_passed": 0,
+        "pending": 0,
+        "cancelled": 0,
+        "average_rating": None,
+        "by_type": [{"status": t.value, "count": 0} for t in InterviewType],
+    }
+    assert analytics["job_sources"] == []
 
 
 @pytest.mark.parametrize("stat", STAT_KEYS)
@@ -355,6 +377,10 @@ def test_dashboard_excludes_other_users_records(db):
     analytics = service.analytics(db, ana, NOW)
     assert all(m["jobs"] == 0 and m["research"] == 0 for m in analytics["monthly"])
     assert all(s["count"] == 0 for s in analytics["job_status"] + analytics["research_status"])
+    assert all(v == 0 for v in analytics["funnel"].values())
+    assert analytics["interviews"]["total"] == 0
+    assert analytics["interviews"]["average_rating"] is None
+    assert analytics["job_sources"] == []
     assert service.summary(db, bob, NOW)["total_jobs"] == 1
 
 
@@ -405,7 +431,14 @@ def test_endpoints_shape_for_a_new_account(ana):
     assert ana.get(f"{DASHBOARD}/upcoming-deadlines").json() == []
     assert ana.get(f"{DASHBOARD}/recent-activities").json() == []
     analytics = ana.get(f"{DASHBOARD}/analytics").json()
-    assert set(analytics) == {"job_status", "research_status", "monthly"}
+    assert set(analytics) == {
+        "job_status",
+        "research_status",
+        "monthly",
+        "funnel",
+        "interviews",
+        "job_sources",
+    }
     assert len(analytics["monthly"]) == 12
 
 
@@ -513,3 +546,235 @@ def test_summary_counts_research_with_future_non_cancelled_rounds(db):
     )
     db.commit()
     assert service.summary(db, user, NOW)["interviews_scheduled"] == 1
+
+
+def test_analytics_funnel_monotonicity_and_interview_round_promotion(db):
+    user = make_user(db)
+    other = make_user(db, "bob@x.com")
+
+    # Jobs across every status:
+    # wishlist without round -> total only
+    add(db, user, "job", status=JobStatus.wishlist)
+    # preparing with cancelled round only -> total only (cancelled rounds do not count)
+    prep_cancelled = add(db, user, "job", status=JobStatus.preparing)
+    db.add(
+        JobInterview(
+            user_id=user.id,
+            job_id=prep_cancelled.id,
+            title="Cancelled",
+            outcome=InterviewOutcome.cancelled,
+        )
+    )
+    # withdrawn WITH non-cancelled round -> promoted into both applied and interviewing!
+    withdrawn_with_round = add(db, user, "job", status=JobStatus.withdrawn)
+    db.add(
+        JobInterview(
+            user_id=user.id,
+            job_id=withdrawn_with_round.id,
+            title="Phone screen",
+            outcome=InterviewOutcome.passed,
+        )
+    )
+    # applied, assessment, rejected -> applied (3)
+    add(db, user, "job", status=JobStatus.applied)
+    add(db, user, "job", status=JobStatus.assessment)
+    add(db, user, "job", status=JobStatus.rejected)
+    # interview -> applied + interviewing
+    add(db, user, "job", status=JobStatus.interview)
+    # offer -> applied + interviewing + offers
+    add(db, user, "job", status=JobStatus.offer)
+
+    # Research across statuses:
+    add(db, user, "research", status=ResearchStatus.discovered)
+    archived_cancelled = add(db, user, "research", status=ResearchStatus.archived)
+    db.add(
+        JobInterview(
+            user_id=user.id,
+            research_id=archived_cancelled.id,
+            title="Cancelled",
+            outcome=InterviewOutcome.cancelled,
+        )
+    )
+    interested_with_round = add(db, user, "research", status=ResearchStatus.interested)
+    db.add(
+        JobInterview(
+            user_id=user.id,
+            research_id=interested_with_round.id,
+            title="PI chat",
+            outcome=InterviewOutcome.pending,
+        )
+    )
+    add(db, user, "research", status=ResearchStatus.applied)
+    add(db, user, "research", status=ResearchStatus.rejected)
+    add(db, user, "research", status=ResearchStatus.interview)
+    add(db, user, "research", status=ResearchStatus.accepted)
+
+    # Noise for another user must not affect counts.
+    other_job = add(db, other, "job", status=JobStatus.offer)
+    db.add(JobInterview(user_id=other.id, job_id=other_job.id, title="Other"))
+    db.commit()
+
+    funnel = service.analytics(db, user, NOW)["funnel"]
+    assert funnel == {
+        "jobs_total": 8,
+        "jobs_applied": 6,
+        "jobs_interviewing": 3,
+        "jobs_offers": 1,
+        "research_total": 7,
+        "research_applied": 5,
+        "research_interviewing": 3,
+        "research_accepted": 1,
+    }
+    assert (
+        funnel["jobs_total"]
+        >= funnel["jobs_applied"]
+        >= funnel["jobs_interviewing"]
+        >= funnel["jobs_offers"]
+    )
+    assert (
+        funnel["research_total"]
+        >= funnel["research_applied"]
+        >= funnel["research_interviewing"]
+        >= funnel["research_accepted"]
+    )
+
+
+def test_analytics_interviews_breakdown_rating_and_type_order(db):
+    user = make_user(db)
+    other = make_user(db, "bob@x.com")
+    job = add(db, user, "job", status=JobStatus.interview)
+    study = add(db, user, "research", status=ResearchStatus.interview)
+    other_job = add(db, other, "job", status=JobStatus.interview)
+
+    db.add_all(
+        [
+            # Upcoming pending (scheduled_at == NOW counts as >= NOW)
+            JobInterview(
+                user_id=user.id,
+                job_id=job.id,
+                title="Exact now",
+                interview_type=InterviewType.technical,
+                outcome=InterviewOutcome.pending,
+                scheduled_at=NOW,
+            ),
+            # Past pending (not upcoming)
+            JobInterview(
+                user_id=user.id,
+                job_id=job.id,
+                title="Past pending",
+                interview_type=InterviewType.technical,
+                outcome=InterviewOutcome.pending,
+                scheduled_at=NOW - timedelta(minutes=1),
+            ),
+            # Undated pending (not upcoming)
+            JobInterview(
+                user_id=user.id,
+                research_id=study.id,
+                title="Undated pending",
+                interview_type=InterviewType.video,
+                outcome=InterviewOutcome.pending,
+                scheduled_at=None,
+            ),
+            # Passed (rated 5 and 4)
+            JobInterview(
+                user_id=user.id,
+                job_id=job.id,
+                title="Screen",
+                interview_type=InterviewType.phone_screen,
+                outcome=InterviewOutcome.passed,
+                scheduled_at=NOW + timedelta(days=2),  # future but passed -> not upcoming
+                rating=5,
+            ),
+            JobInterview(
+                user_id=user.id,
+                research_id=study.id,
+                title="Panel",
+                interview_type=InterviewType.panel,
+                outcome=InterviewOutcome.passed,
+                rating=4,
+            ),
+            # Not passed (rated 4) -> avg of (5, 4, 4) = 4.333... -> 4.33
+            JobInterview(
+                user_id=user.id,
+                job_id=job.id,
+                title="Onsite",
+                interview_type=InterviewType.onsite,
+                outcome=InterviewOutcome.not_passed,
+                rating=4,
+            ),
+            # Cancelled (unrated)
+            JobInterview(
+                user_id=user.id,
+                job_id=job.id,
+                title="Cancelled",
+                interview_type=InterviewType.other,
+                outcome=InterviewOutcome.cancelled,
+                scheduled_at=NOW + timedelta(days=3),
+            ),
+            # Other user's interview (must be excluded)
+            JobInterview(
+                user_id=other.id,
+                job_id=other_job.id,
+                title="Other",
+                interview_type=InterviewType.behavioral,
+                outcome=InterviewOutcome.passed,
+                rating=1,
+            ),
+        ]
+    )
+    db.commit()
+
+    iv = service.analytics(db, user, NOW)["interviews"]
+    assert iv["total"] == 7
+    assert iv["upcoming"] == 1
+    assert iv["passed"] == 2
+    assert iv["not_passed"] == 1
+    assert iv["pending"] == 3
+    assert iv["cancelled"] == 1
+    assert iv["average_rating"] == 4.33
+    assert [entry["status"] for entry in iv["by_type"]] == [t.value for t in InterviewType]
+    by_type = {entry["status"]: entry["count"] for entry in iv["by_type"]}
+    assert by_type["technical"] == 2
+    assert by_type["video"] == 1
+    assert by_type["phone_screen"] == 1
+    assert by_type["panel"] == 1
+    assert by_type["onsite"] == 1
+    assert by_type["other"] == 1
+    assert by_type["behavioral"] == 0
+
+
+def test_analytics_job_sources_grouping_ordering_and_isolation(db):
+    user = make_user(db)
+    other = make_user(db, "bob@x.com")
+
+    # referral: 3 jobs (1 offer, 1 applied with non-cancelled interview round, 1 rejected)
+    add(db, user, "job", source=JobSource.referral, status=JobStatus.offer)
+    ref_round = add(db, user, "job", source=JobSource.referral, status=JobStatus.applied)
+    db.add(
+        JobInterview(
+            user_id=user.id,
+            job_id=ref_round.id,
+            title="Round 1",
+            outcome=InterviewOutcome.pending,
+        )
+    )
+    add(db, user, "job", source=JobSource.referral, status=JobStatus.rejected)
+
+    # company_website & linkedin: tie at 2 each -> ordered alphabetically.
+    add(db, user, "job", source=JobSource.company_website, status=JobStatus.interview)
+    add(db, user, "job", source=JobSource.company_website, status=JobStatus.wishlist)
+    add(db, user, "job", source=JobSource.linkedin, status=JobStatus.applied)
+    add(db, user, "job", source=JobSource.linkedin, status=JobStatus.preparing)
+
+    # source IS NULL must be excluded.
+    add(db, user, "job", source=None, status=JobStatus.offer)
+    # Other user's jobs must be excluded.
+    add(db, other, "job", source=JobSource.recruiter, status=JobStatus.offer)
+    db.commit()
+
+    sources = service.analytics(db, user, NOW)["job_sources"]
+    assert sources == [
+        {"source": "referral", "total": 3, "interviewing": 2, "offers": 1},
+        {"source": "company_website", "total": 2, "interviewing": 1, "offers": 0},
+        {"source": "linkedin", "total": 2, "interviewing": 0, "offers": 0},
+    ]

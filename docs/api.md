@@ -111,9 +111,9 @@ sent to a different API host, which is why the steps above sign in through Swagg
 | Flags | `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` when `COOKIE_SECURE=true` |
 | Lifetime | 7 days |
 
-`POST /auth/register`, `POST /auth/login` and `POST /auth/google` set it. `POST /auth/logout` clears it. Changing the
-password increments `token_version`, which signs out all other sessions, and sets a fresh cookie
-for the current one.
+`POST /auth/register`, `POST /auth/login` and `POST /auth/google` set it. `POST /auth/logout` and
+`POST /auth/delete-account` clear it. Changing the password increments `token_version`, which
+signs out all other sessions, and sets a fresh cookie for the current one.
 
 ### Rate limits
 
@@ -125,6 +125,9 @@ Limits are counted in memory per API process, per rolling minute (or rolling hou
 | `POST /auth/login` | 10 per client IP, and 5 per email address |
 | `POST /auth/google` | Shares the 10 per client IP limit with `POST /auth/login` |
 | `POST /auth/change-password` | 5 per user |
+| `POST /auth/delete-account` | 5 per user |
+| `GET /account/export` | 10 per user |
+| `GET /account/export/{dataset}.csv` | 20 per user |
 | `GET /calendar/{token}.ics` | 60 per hour per user |
 
 The client IP is the connection's address, or the first `X-Forwarded-For` entry when
@@ -156,6 +159,7 @@ and `/health` needs a session.
 | `GET /auth/me` | Current user | |
 | `PATCH /auth/me` | Edit name or email | |
 | `POST /auth/change-password` | Change password | `204`. Wrong current password is `422`. Rate-limited to 5/min/user |
+| `POST /auth/delete-account` | Permanently delete the signed-in account and all its data | `204`. Requires `{"confirm_email": "..."}` matching the account email (`422` `validation_error` with detail `email_mismatch` otherwise); clears the session cookie. Rate-limited to 5/min/user |
 | `GET /jobs` | List jobs | Filters: `company`, `position`, `status`, `priority`, `job_type`, `employment_type`, `source`, `category`, `application_date_from`, `application_date_to`, `deadline_from`, `deadline_to`. `category` is `jobs` or `internships`: `internships` is `employment_type` `internship` or `co_op`, `jobs` is every other record including those with no type. `sort` also accepts `start_date` |
 | `POST /jobs` | Create a job | `201`. Optional `employment_type` (adds `co_op`, `apprenticeship`, `freelance`, `graduate_program`), `source`, `start_date`, `end_date`, `pay_period`, `visa_sponsorship`, `academic_credit`. `end_date` before `start_date` is `422` |
 | `POST /jobs/bulk-update` | Update up to 100 jobs together | `204`. All-or-nothing (`ids` + `changes` using `JobUpdate` fields) |
@@ -214,7 +218,7 @@ and `/health` needs a session.
 | `GET /dashboard/upcoming-deadlines` | Items due in the next 14 days. Includes the kinds `project_submission_deadline` and `project_milestone`, with `project_id` and `project_title` | Optional `today` |
 | `GET /dashboard/overdue-research` | Open research project items dated before today, oldest first, at most 50 | Optional `today` |
 | `GET /dashboard/recent-activities` | The 10 most recent activity rows | |
-| `GET /dashboard/analytics` | Status counts and monthly counts for the last 12 months | |
+| `GET /dashboard/analytics` | Analytics payload: `job_status`, `research_status`, `monthly` (last 12 months), `funnel` (job and research conversion stages), `interviews` (totals, outcomes, `average_rating`, `by_type`) and `job_sources` (top 10 sources with interviewing and offer counts) | |
 | `GET /nudges` | List follow-up nudges for quiet applications and contacts | Max 20, longest-waiting first. Optional `today` |
 | `POST /nudges/snooze` | Snooze a nudge until `today + days` | `204`. `entity_type` (`job`, `research`, `contact`), `entity_id`, `days` (1 to 90, default 7). Optional `today` |
 | `GET /calendar/feed` | Check whether the private calendar feed is enabled | Returns `{"enabled": bool}` |
@@ -223,6 +227,8 @@ and `/health` needs a session.
 | `GET /calendar/{token}.ics` | Private iCalendar (RFC 5545) feed | No session or CSRF header; secret `token` in path is the credential. Rate-limited to 60/hr/user |
 | `GET /notifications/email` | Get daily email digest setting | Returns `{"enabled": bool, "available": bool}` |
 | `PUT /notifications/email` | Enable or disable the daily email digest | `409` `email_unavailable` when email sending is not configured |
+| `GET /account/export` | Download a full JSON archive of the user's workspace | Attachment `careerlab-export-YYYY-MM-DD.json` (`exported_at`, `user`, `jobs`, `research`, `interviews`, `projects`, `project_submissions`, `project_milestones`, `contacts`, `contact_links`, `notes`, `reminders`); omits sensitive auth fields (`password_hash`, `token_version`, `calendar_token_hash`). Rate-limited to 10/min/user |
+| `GET /account/export/{dataset}.csv` | Download one dataset as CSV | `dataset` is `jobs`, `research`, `interviews`, `projects` or `contacts` (`422` otherwise). Attachment `careerlab-{dataset}-YYYY-MM-DD.csv` with UTF-8 BOM and spreadsheet formula-injection neutralization (`=` / `+` / `-` / `@` / control-char prefixes quoted with `'`). Rate-limited to 20/min/user |
 
 Email digest automation and unsubscribe also expose two schema-hidden (`include_in_schema=False`) endpoints that use their own credentials instead of a session or CSRF header: `GET` and `POST /notifications/email/unsubscribe?token=...` (signed HS256 unsubscribe JWT, including RFC 8058 one-click `POST`) and `POST /internal/digests` (`Authorization: Bearer <CRON_SECRET>`, returns `404` when `CRON_SECRET` is unset).
 

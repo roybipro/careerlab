@@ -174,7 +174,44 @@ export type OverdueResearch = {
 
 export type StatusCount = { status: string; count: number };
 export type MonthlyCount = { month: string; jobs: number; research: number };
-export type Analytics = { job_status: StatusCount[]; research_status: StatusCount[]; monthly: MonthlyCount[] };
+
+export type AnalyticsFunnel = {
+  jobs_total: number;
+  jobs_applied: number;
+  jobs_interviewing: number;
+  jobs_offers: number;
+  research_total: number;
+  research_applied: number;
+  research_interviewing: number;
+  research_accepted: number;
+};
+
+export type InterviewAnalytics = {
+  total: number;
+  upcoming: number;
+  passed: number;
+  not_passed: number;
+  pending: number;
+  cancelled: number;
+  average_rating: number | null;
+  by_type: StatusCount[];
+};
+
+export type SourceAnalytics = {
+  source: string;
+  total: number;
+  interviewing: number;
+  offers: number;
+};
+
+export type Analytics = {
+  job_status: StatusCount[];
+  research_status: StatusCount[];
+  monthly: MonthlyCount[];
+  funnel: AnalyticsFunnel;
+  interviews: InterviewAnalytics;
+  job_sources: SourceAnalytics[];
+};
 
 export type Project = {
   id: string;
