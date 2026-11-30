@@ -60,9 +60,11 @@ test("a research project: add a submission and milestones, tick one, move it, se
   await page.getByRole("button", { name: "Kanban" }).click();
   await expect(page.getByRole("region", { name: "Idea, 1 cards" })).toContainText(title);
   await page.getByRole("button", { name: `Move ${title} to another status` }).click();
+  const stageSaved = page.waitForResponse((r) => r.url().includes("/api/v1/projects/") && r.request().method() === "PATCH" && r.ok());
   await page.getByRole("menuitem", { name: "Experiments" }).click();
   await expect(page.getByRole("region", { name: "Experiments, 1 cards" })).toContainText(title);
   await expect(page.getByRole("region", { name: "Idea, 0 cards" })).not.toContainText(title);
+  await stageSaved;
   await page.reload();
   await expect(page.getByRole("region", { name: "Experiments, 1 cards" })).toContainText(title);
 
