@@ -12,6 +12,7 @@ from app.modules.contacts.router import router as contacts_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.digest.router import public_router as digest_public_router
 from app.modules.digest.router import router as digest_router
+from app.modules.export.router import router as export_router
 from app.modules.interviews.router import router as interviews_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.notes.router import router as notes_router
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
     app.include_router(nudges_router, prefix="/api/v1")
     app.include_router(digest_router, prefix="/api/v1")
     app.include_router(digest_public_router, prefix="/api/v1")
+    app.include_router(export_router, prefix="/api/v1")
 
     @app.get("/health")
     def health() -> dict[str, str]:

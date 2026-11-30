@@ -215,6 +215,7 @@ def seed(db: Session, password: str, today: date) -> User:
             salary_min=58000,
             salary_max=70000,
             salary_currency="EUR",
+            source=JobSource.referral,
             priority=Priority.medium,
             application_date=d(-34),
             deadline=d(-30),

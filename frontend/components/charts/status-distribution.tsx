@@ -12,8 +12,18 @@ const ROW_HEIGHT = 32;
  * (the statuses are one measure, so one colour). The chart is hidden from screen readers, which
  * get the same numbers as a table instead.
  */
-export function StatusDistribution({ title, data, emptyHint }: { title: string; data: StatusCount[]; emptyHint: string }) {
-  const rows = data.map((d) => ({ ...d, label: statusLabel(d.status) }));
+export function StatusDistribution({
+  title,
+  data,
+  emptyHint,
+  formatLabel = statusLabel,
+}: {
+  title: string;
+  data: StatusCount[];
+  emptyHint: string;
+  formatLabel?: (status: string) => string;
+}) {
+  const rows = data.map((d) => ({ ...d, label: formatLabel(d.status) }));
   const total = rows.reduce((sum, r) => sum + r.count, 0);
   if (total === 0) return <EmptyState title={`No ${title.toLowerCase()} yet`} description={emptyHint} />;
 

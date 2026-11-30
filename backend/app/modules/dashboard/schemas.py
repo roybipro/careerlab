@@ -56,7 +56,39 @@ class MonthlyCount(BaseModel):
     research: int
 
 
+class FunnelOut(BaseModel):
+    jobs_total: int
+    jobs_applied: int
+    jobs_interviewing: int
+    jobs_offers: int
+    research_total: int
+    research_applied: int
+    research_interviewing: int
+    research_accepted: int
+
+
+class InterviewAnalyticsOut(BaseModel):
+    total: int
+    upcoming: int
+    passed: int
+    not_passed: int
+    pending: int
+    cancelled: int
+    average_rating: float | None
+    by_type: list[StatusCount]
+
+
+class SourceAnalyticsOut(BaseModel):
+    source: str
+    total: int
+    interviewing: int
+    offers: int
+
+
 class AnalyticsOut(BaseModel):
     job_status: list[StatusCount]
     research_status: list[StatusCount]
     monthly: list[MonthlyCount]
+    funnel: FunnelOut
+    interviews: InterviewAnalyticsOut
+    job_sources: list[SourceAnalyticsOut]

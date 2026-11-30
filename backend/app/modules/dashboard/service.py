@@ -12,14 +12,26 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, Subquery, and_, exists, func, literal, or_, select, union_all
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    Subquery,
+    and_,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session
 
 from app.modules.activity.models import ActivityLog
 from app.modules.auth.models import User
 from app.modules.contacts.models import Contact
 from app.modules.entities import job_label, research_label
-from app.modules.interviews.models import InterviewOutcome, JobInterview
+from app.modules.interviews.models import InterviewOutcome, InterviewType, JobInterview
 from app.modules.jobs.models import JobApplication, JobStatus
 from app.modules.projects.models import ResearchProject
 from app.modules.projects.service import (
@@ -48,6 +60,22 @@ INACTIVE_RESEARCH_STATUSES = (
     ResearchStatus.rejected,
     ResearchStatus.archived,
 )
+APPLIED_JOB_STATUSES = (
+    JobStatus.applied,
+    JobStatus.assessment,
+    JobStatus.interview,
+    JobStatus.offer,
+    JobStatus.rejected,
+)
+INTERVIEWING_JOB_STATUSES = (JobStatus.interview, JobStatus.offer)
+APPLIED_RESEARCH_STATUSES = (
+    ResearchStatus.applied,
+    ResearchStatus.interview,
+    ResearchStatus.accepted,
+    ResearchStatus.rejected,
+)
+INTERVIEWING_RESEARCH_STATUSES = (ResearchStatus.interview, ResearchStatus.accepted)
+JOB_SOURCES_LIMIT = 10
 
 
 def _utc(now: datetime | None) -> datetime:
@@ -340,8 +368,147 @@ def _monthly_counts(db: Session, model: Any, user: User, first: date, end: date)
     return {m: count for m, count in rows}
 
 
+def _has_job_interview(user: User) -> ColumnElement[bool]:
+    return exists().where(
+        JobInterview.job_id == JobApplication.id,
+        JobInterview.user_id == user.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+    )
+
+
+def _has_research_interview(user: User) -> ColumnElement[bool]:
+    return exists().where(
+        JobInterview.research_id == ResearchOpportunity.id,
+        JobInterview.user_id == user.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+    )
+
+
+def _jobs_interviewing_clause(user: User) -> ColumnElement[bool]:
+    return or_(
+        JobApplication.status.in_(INTERVIEWING_JOB_STATUSES),
+        _has_job_interview(user),
+    )
+
+
+def _funnel(db: Session, user: User) -> dict[str, int]:
+    has_job_iv = _has_job_interview(user)
+    job_row = db.execute(
+        select(
+            func.count().label("total"),
+            func.count()
+            .filter(or_(JobApplication.status.in_(APPLIED_JOB_STATUSES), has_job_iv))
+            .label("applied"),
+            func.count()
+            .filter(or_(JobApplication.status.in_(INTERVIEWING_JOB_STATUSES), has_job_iv))
+            .label("interviewing"),
+            func.count().filter(JobApplication.status == JobStatus.offer).label("offers"),
+        ).where(JobApplication.user_id == user.id)
+    ).one()
+
+    has_res_iv = _has_research_interview(user)
+    res_row = db.execute(
+        select(
+            func.count().label("total"),
+            func.count()
+            .filter(or_(ResearchOpportunity.status.in_(APPLIED_RESEARCH_STATUSES), has_res_iv))
+            .label("applied"),
+            func.count()
+            .filter(or_(ResearchOpportunity.status.in_(INTERVIEWING_RESEARCH_STATUSES), has_res_iv))
+            .label("interviewing"),
+            func.count()
+            .filter(ResearchOpportunity.status == ResearchStatus.accepted)
+            .label("accepted"),
+        ).where(ResearchOpportunity.user_id == user.id)
+    ).one()
+
+    return {
+        "jobs_total": job_row.total,
+        "jobs_applied": job_row.applied,
+        "jobs_interviewing": job_row.interviewing,
+        "jobs_offers": job_row.offers,
+        "research_total": res_row.total,
+        "research_applied": res_row.applied,
+        "research_interviewing": res_row.interviewing,
+        "research_accepted": res_row.accepted,
+    }
+
+
+def _interview_analytics(db: Session, user: User, now: datetime) -> dict[str, Any]:
+    row = db.execute(
+        select(
+            func.count().label("total"),
+            func.count()
+            .filter(
+                and_(
+                    JobInterview.outcome == InterviewOutcome.pending,
+                    JobInterview.scheduled_at >= now,
+                )
+            )
+            .label("upcoming"),
+            func.count().filter(JobInterview.outcome == InterviewOutcome.passed).label("passed"),
+            func.count()
+            .filter(JobInterview.outcome == InterviewOutcome.not_passed)
+            .label("not_passed"),
+            func.count().filter(JobInterview.outcome == InterviewOutcome.pending).label("pending"),
+            func.count()
+            .filter(JobInterview.outcome == InterviewOutcome.cancelled)
+            .label("cancelled"),
+            func.avg(JobInterview.rating).label("avg_rating"),
+        ).where(JobInterview.user_id == user.id)
+    ).one()
+
+    return {
+        "total": row.total,
+        "upcoming": row.upcoming,
+        "passed": row.passed,
+        "not_passed": row.not_passed,
+        "pending": row.pending,
+        "cancelled": row.cancelled,
+        "average_rating": round(float(row.avg_rating), 2) if row.avg_rating is not None else None,
+        "by_type": _status_counts(
+            db, JobInterview.interview_type, JobInterview.user_id, user, InterviewType
+        ),
+    }
+
+
+def _job_sources(db: Session, user: User) -> list[dict[str, Any]]:
+    per_job = (
+        select(
+            cast(JobApplication.source, String).label("source"),
+            _jobs_interviewing_clause(user).label("is_interviewing"),
+            (JobApplication.status == JobStatus.offer).label("is_offer"),
+        )
+        .where(JobApplication.user_id == user.id, JobApplication.source.is_not(None))
+        .subquery("job_sources_rows")
+    )
+    group_key = func.lower(per_job.c.source)
+    display_source = func.min(per_job.c.source).label("source")
+    total_col = func.count().label("total")
+    interviewing_col = func.count().filter(per_job.c.is_interviewing).label("interviewing")
+    offers_col = func.count().filter(per_job.c.is_offer).label("offers")
+
+    rows = db.execute(
+        select(display_source, total_col, interviewing_col, offers_col)
+        .select_from(per_job)
+        .group_by(group_key)
+        .order_by(total_col.desc(), display_source.asc())
+        .limit(JOB_SOURCES_LIMIT)
+    ).all()
+    return [
+        {
+            "source": row.source,
+            "total": row.total,
+            "interviewing": row.interviewing,
+            "offers": row.offers,
+        }
+        for row in rows
+    ]
+
+
 def analytics(db: Session, user: User, now: datetime | None = None) -> dict[str, Any]:
-    today = _utc(now).date()
+    instant = _utc(now)
+    today = instant.date()
     starts = _month_starts(today)
     end = (starts[-1] + timedelta(days=32)).replace(day=1)
     jobs = _monthly_counts(db, JobApplication, user, starts[0], end)
@@ -357,4 +524,7 @@ def analytics(db: Session, user: User, now: datetime | None = None) -> dict[str,
         "monthly": [
             {"month": m, "jobs": jobs.get(m, 0), "research": research.get(m, 0)} for m in labels
         ],
+        "funnel": _funnel(db, user),
+        "interviews": _interview_analytics(db, user, instant),
+        "job_sources": _job_sources(db, user),
     }
