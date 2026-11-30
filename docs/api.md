@@ -35,8 +35,8 @@ the CSRF header, the cookie and the limits.
   belongs to someone else both return `404`.
 - **Deletes:** `DELETE` returns `204` and is permanent. Deleting a job, research opportunity or
   contact also removes its notes, reminders, contact links and nudge snoozes (and deleting a job
-  removes its interview rounds). Deleting a research project also removes its submissions,
-  milestones, notes and reminders.
+  or research opportunity removes its interview rounds). Deleting a research project also removes
+  its submissions, milestones, notes and reminders.
 
 ### Lists
 
@@ -163,6 +163,7 @@ and `/health` needs a session.
 | `GET /jobs/{id}` | Get a job | |
 | `PATCH /jobs/{id}` | Update a job | `salary_min` above `salary_max` is `422`. `end_date` before `start_date` is `422`, checked against the stored other date when only one is sent |
 | `DELETE /jobs/{id}` | Delete a job | `204` |
+| `GET /interviews` | List interview rounds across jobs and research opportunities | `Page[InterviewListItemOut]`. Filters: `view` (`all`, `upcoming`, `past`, `questions`), `q`, `parent_type` (`job`, `research`), `interview_type`, `outcome`, `min_rating` (`1` to `5`). Sort: `scheduled_at`, `created_at`, `updated_at`, `rating`, `title` (optional `-`; defaults to `scheduled_at` for `upcoming` and `-scheduled_at` otherwise; `NULLS LAST`) |
 | `GET /jobs/{job_id}/interviews` | List interview rounds for a job | Scheduled rounds first, then undated; max 100 per job |
 | `POST /jobs/{job_id}/interviews` | Add an interview round | `201`. Max 100 per job (`422` `too_many` above that) |
 | `PATCH /jobs/{job_id}/interviews/{interview_id}` | Update an interview round | Explicit `null` clears optional fields |
@@ -174,6 +175,10 @@ and `/health` needs a session.
 | `GET /research/{id}` | Get | |
 | `PATCH /research/{id}` | Update | List fields are replaced as a whole |
 | `DELETE /research/{id}` | Delete | `204` |
+| `GET /research/{research_id}/interviews` | List interview rounds for a research opportunity | Scheduled rounds first, then undated; max 100 per research opportunity |
+| `POST /research/{research_id}/interviews` | Add an interview round | `201`. Max 100 per research opportunity (`422` `too_many` above that) |
+| `PATCH /research/{research_id}/interviews/{interview_id}` | Update an interview round | Explicit `null` clears optional fields |
+| `DELETE /research/{research_id}/interviews/{interview_id}` | Delete an interview round | `204` |
 | `GET /projects` | List research projects (your own papers, theses and studies) | Filters: `stage`, `project_type`, `active`, `q` (title, topic, institution). `active=true` hides `published` and `paused` projects. `active=false` is **not** a filter and returns every project, the same as leaving it out. Sort: `created_at`, `updated_at`, `title`, `target_date`. Optional `today`. Each project has `milestones_total`, `milestones_done`, `submissions_total`, `next_deadline` and `has_overdue`. `has_overdue` is true when an open item (the same items the dashboard counts) is dated before `today` |
 | `POST /projects` | Create | `201`. Optional `today` |
 | `POST /projects/bulk-update` | Update up to 100 research projects together | `204`. All-or-nothing (`ids` + `changes`) |

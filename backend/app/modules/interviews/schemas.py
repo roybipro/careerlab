@@ -1,6 +1,7 @@
+import enum
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -13,6 +14,18 @@ from pydantic import (
 
 from app.core.schemas import BoundedDatetime, Name
 from app.modules.interviews.models import InterviewOutcome, InterviewType
+
+
+class InterviewView(enum.StrEnum):
+    all = "all"
+    upcoming = "upcoming"
+    past = "past"
+    questions = "questions"
+
+
+class InterviewParentType(enum.StrEnum):
+    job = "job"
+    research = "research"
 
 
 def _blank_to_none(value: str | None) -> str | None:
@@ -64,7 +77,8 @@ class InterviewOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    job_id: uuid.UUID
+    job_id: uuid.UUID | None
+    research_id: uuid.UUID | None
     title: str
     interview_type: InterviewType
     scheduled_at: datetime | None
@@ -78,3 +92,18 @@ class InterviewOut(BaseModel):
     thank_you_sent: bool
     created_at: datetime
     updated_at: datetime
+
+
+class InterviewFilters(BaseModel):
+    view: InterviewView = InterviewView.all
+    interview_type: InterviewType | None = None
+    outcome: InterviewOutcome | None = None
+    parent_type: InterviewParentType | None = None
+    min_rating: Rating | None = None
+
+
+class InterviewListItemOut(InterviewOut):
+    parent_type: Literal["job", "research"]
+    parent_id: uuid.UUID
+    parent_title: str
+    parent_subtitle: str

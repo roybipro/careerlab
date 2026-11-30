@@ -186,3 +186,42 @@ def test_long_lines_fold_at_75_octets_without_splitting_characters():
     assert all(len(p.encode()) <= 75 for p in parts)
     assert all(p.startswith(" ") for p in parts[1:])
     assert "".join([parts[0], *(p[1:] for p in parts[1:])]) == line
+
+
+def test_feed_includes_active_research_interviews_without_deadline(ana, app):
+    active = ana.post(
+        f"{API}/research", json={"title": "NLP Fellowship", "organization": "Oxford"}
+    ).json()
+    archived = ana.post(
+        f"{API}/research",
+        json={"title": "Archived RA", "organization": "MIT", "status": "archived"},
+    ).json()
+
+    r_ok = ana.post(
+        f"{API}/research/{active['id']}/interviews",
+        json={
+            "title": "Faculty panel",
+            "scheduled_at": at(days=5),
+            "duration_minutes": 45,
+            "location": "https://meet.example/oxford",
+            "interviewers": "Prof. Smith",
+        },
+    ).json()
+    ana.post(
+        f"{API}/research/{active['id']}/interviews",
+        json={"title": "Cancelled call", "scheduled_at": at(days=6), "outcome": "cancelled"},
+    )
+    ana.post(
+        f"{API}/research/{archived['id']}/interviews",
+        json={"title": "Archived call", "scheduled_at": at(days=6)},
+    )
+
+    path = turn_on(ana)
+    with TestClient(app) as anon:
+        unfolded = fetch(anon, path).replace("\r\n ", "")
+
+    assert f"UID:interview-{r_ok['id']}@careerlab" in unfolded
+    assert "SUMMARY:Interview: Faculty panel (Oxford: NLP Fellowship)" in unfolded
+    assert "DESCRIPTION:https://meet.example/oxford\\nProf. Smith" in unfolded
+    assert "Cancelled call" not in unfolded
+    assert "Archived call" not in unfolded

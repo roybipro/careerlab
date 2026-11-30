@@ -6,9 +6,9 @@ import { ActivityTimeline } from "@/components/entity/activity-timeline";
 import { Field, TextSection, UrlValue } from "@/components/entity/detail-parts";
 import { EntityDetailPage } from "@/components/entity/entity-detail-page";
 import { LinkedContacts } from "@/components/entity/linked-contacts";
+import { InterviewsPanel } from "@/components/entity/interviews-panel";
 import { NotesPanel } from "@/components/entity/notes-panel";
 import { RemindersPanel } from "@/components/entity/reminders-panel";
-import { InterviewsPanel } from "@/components/jobs/interviews-panel";
 import { JobFormDialog } from "@/components/jobs/job-form";
 import { PriorityBadge, StatusBadge } from "@/components/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -69,7 +69,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       backLabel="Job applications"
       title={(job) => job.company_name}
       description={(job) => job.position_title}
-      deleteDescription="This deletes the job application together with its notes and reminders. Linked contacts are kept. This cannot be undone."
+      deleteDescription="This deletes the job application together with its interview rounds, notes and reminders. Linked contacts are kept. This cannot be undone."
       badges={(job) => (
         <>
           <StatusBadge status={job.status} />
@@ -84,7 +84,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <JobDetails job={job} />
           </div>
           <div className="lg:col-span-2">
-            <InterviewsPanel jobId={job.id} />
+            <InterviewsPanel entityType="job" entityId={job.id} />
           </div>
           <div className="space-y-6">
             <NotesPanel entityType="job" entityId={job.id} />

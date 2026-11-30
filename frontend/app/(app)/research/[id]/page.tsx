@@ -5,6 +5,7 @@ import { use } from "react";
 import { ActivityTimeline } from "@/components/entity/activity-timeline";
 import { Field, TextSection, UrlValue } from "@/components/entity/detail-parts";
 import { EntityDetailPage } from "@/components/entity/entity-detail-page";
+import { InterviewsPanel } from "@/components/entity/interviews-panel";
 import { LinkedContacts } from "@/components/entity/linked-contacts";
 import { NotesPanel } from "@/components/entity/notes-panel";
 import { RemindersPanel } from "@/components/entity/reminders-panel";
@@ -78,7 +79,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       backLabel="Research opportunities"
       title={(item) => item.title}
       description={(item) => item.organization}
-      deleteDescription="This deletes the opportunity together with its notes and reminders. Linked contacts are kept. This cannot be undone."
+      deleteDescription="This deletes the opportunity together with its interview rounds, notes and reminders. Linked contacts are kept. This cannot be undone."
       badges={(item) => <StatusBadge status={item.status} />}
       renderEdit={(item, open, onOpenChange) => <ResearchFormDialog open={open} onOpenChange={onOpenChange} research={item} />}
     >
@@ -86,6 +87,9 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="lg:col-span-2">
             <ResearchDetails item={item} />
+          </div>
+          <div className="lg:col-span-2">
+            <InterviewsPanel entityType="research" entityId={item.id} />
           </div>
           <div className="space-y-6">
             <DocumentChecklist research={item} />

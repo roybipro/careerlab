@@ -24,6 +24,7 @@ export function useBulkActions(type: EntityType, path: string, noun: Noun) {
     const prefixes: readonly (readonly string[])[] = [
       [resource],
       ["link-options"],
+      keys.interviews,
       ["activity"],
       keys.dashboard,
       ...(deleted ? [["notes"], ["reminders"], ["contacts"]] : []),

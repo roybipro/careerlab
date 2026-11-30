@@ -94,8 +94,9 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
         )
     }
     jobs_with_rounds: set[uuid.UUID] = (
-        set(
-            db.scalars(
+        {
+            jid
+            for jid in db.scalars(
                 select(JobInterview.job_id)
                 .where(
                     JobInterview.user_id == user.id,
@@ -104,7 +105,8 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
                 )
                 .distinct()
             )
-        )
+            if jid is not None
+        }
         if jobs
         else set()
     )
@@ -137,6 +139,7 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
             )
         )
         for interview in rounds:
+            assert interview.job_id is not None
             job = jobs[interview.job_id]
             assert interview.scheduled_at is not None
             length = (
@@ -155,22 +158,53 @@ def collect_events(db: Session, user: User, now: datetime | None = None) -> list
                 )
             )
 
-    research = db.scalars(
-        select(ResearchOpportunity).where(
-            ResearchOpportunity.user_id == user.id,
-            ResearchOpportunity.status.notin_(INACTIVE_RESEARCH_STATUSES),
-            ResearchOpportunity.deadline >= since_day,
-        )
-    )
-    for item in research:
-        assert item.deadline is not None
-        events.append(
-            Event(
-                f"research-deadline-{item.id}",
-                f"Deadline: {item.title} ({item.organization})",
-                item.deadline,
+    research_items = {
+        r.id: r
+        for r in db.scalars(
+            select(ResearchOpportunity).where(
+                ResearchOpportunity.user_id == user.id,
+                ResearchOpportunity.status.notin_(INACTIVE_RESEARCH_STATUSES),
             )
         )
+    }
+    for item in research_items.values():
+        if item.deadline and item.deadline >= since_day:
+            events.append(
+                Event(
+                    f"research-deadline-{item.id}",
+                    f"Deadline: {item.title} ({item.organization})",
+                    item.deadline,
+                )
+            )
+
+    if research_items:
+        research_rounds = db.scalars(
+            select(JobInterview).where(
+                JobInterview.user_id == user.id,
+                JobInterview.research_id.in_(research_items),
+                JobInterview.scheduled_at >= since,
+                JobInterview.outcome != InterviewOutcome.cancelled,
+            )
+        )
+        for interview in research_rounds:
+            assert interview.research_id is not None
+            item = research_items[interview.research_id]
+            assert interview.scheduled_at is not None
+            length = (
+                timedelta(minutes=interview.duration_minutes)
+                if interview.duration_minutes
+                else INTERVIEW_LENGTH
+            )
+            details = [d for d in (interview.location, interview.interviewers) if d]
+            events.append(
+                Event(
+                    f"interview-{interview.id}",
+                    f"Interview: {interview.title} ({item.organization}: {item.title})",
+                    interview.scheduled_at,
+                    length,
+                    "\n".join(details) or None,
+                )
+            )
 
     projects = {
         p.id: p

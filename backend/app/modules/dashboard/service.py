@@ -135,8 +135,9 @@ def summary(
     today = today or now.date()
     follow_up_by = today + timedelta(days=FOLLOW_UP_WINDOW_DAYS)
 
-    future_round = exists().where(
+    future_job_round = exists().where(
         JobInterview.job_id == JobApplication.id,
+        JobInterview.user_id == user.id,
         JobInterview.outcome != InterviewOutcome.cancelled,
         JobInterview.scheduled_at > now,
     )
@@ -145,7 +146,7 @@ def summary(
             func.count().label("total"),
             func.count().filter(JobApplication.status.in_(IN_PROGRESS_JOB_STATUSES)).label("busy"),
             func.count()
-            .filter(or_(JobApplication.interview_at > now, future_round))
+            .filter(or_(JobApplication.interview_at > now, future_job_round))
             .label("interviews"),
             func.count().filter(JobApplication.status == JobStatus.offer).label("offers"),
             func.count().filter(JobApplication.status == JobStatus.rejected).label("rejected"),
@@ -160,9 +161,16 @@ def summary(
         ).where(JobApplication.user_id == user.id)
     ).one()
 
+    future_research_round = exists().where(
+        JobInterview.research_id == ResearchOpportunity.id,
+        JobInterview.user_id == user.id,
+        JobInterview.outcome != InterviewOutcome.cancelled,
+        JobInterview.scheduled_at > now,
+    )
     research_row = db.execute(
         select(
             func.count().label("total"),
+            func.count().filter(future_research_round).label("interviews"),
             func.count().filter(ResearchOpportunity.status == ResearchStatus.accepted).label("won"),
             func.count()
             .filter(ResearchOpportunity.status == ResearchStatus.rejected)
@@ -195,7 +203,7 @@ def summary(
         "total_jobs": job_row.total,
         "total_research": research_row.total,
         "in_progress": job_row.busy,
-        "interviews_scheduled": job_row.interviews,
+        "interviews_scheduled": job_row.interviews + research_row.interviews,
         "offers": job_row.offers + research_row.won,
         "rejected": job_row.rejected + research_row.rejected,
         "upcoming_deadlines": job_row.deadlines

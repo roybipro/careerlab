@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { interviewCollectionPath } from "@/components/entity/interview-parts";
 import { NativeSelect } from "@/components/native-select";
 import { TextAreaField } from "@/components/textarea-field";
 import { TextField } from "@/components/text-field";
@@ -16,7 +17,7 @@ import { api, applyServerErrors } from "@/lib/api";
 import { INTERVIEW_OUTCOMES, INTERVIEW_TYPES, type Option } from "@/lib/enums";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
 import { invalidateEntity } from "@/lib/keys";
-import type { JobInterview } from "@/lib/types";
+import type { Interview, InterviewParentType } from "@/lib/types";
 
 export const RATINGS: Option[] = [
   { value: "1", label: "1 · Went badly" },
@@ -63,7 +64,7 @@ const EMPTY: Values = {
   notes: "",
 };
 
-function toValues(i: JobInterview): Values {
+function toValues(i: Interview): Values {
   return {
     title: i.title,
     interview_type: i.interview_type,
@@ -101,9 +102,20 @@ function buildBody(values: Values, fields: Field[], isCreate: boolean) {
   return body;
 }
 
-function InterviewFormBody({ jobId, interview, onDone }: { jobId: string; interview?: JobInterview; onDone: () => void }) {
+function InterviewFormBody({
+  entityType,
+  entityId,
+  interview,
+  onDone,
+}: {
+  entityType: InterviewParentType;
+  entityId: string;
+  interview?: Interview;
+  onDone: () => void;
+}) {
   const client = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  const basePath = interviewCollectionPath(entityType, entityId);
   const {
     register,
     handleSubmit,
@@ -113,12 +125,10 @@ function InterviewFormBody({ jobId, interview, onDone }: { jobId: string; interv
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      interview
-        ? api<JobInterview>(`/jobs/${jobId}/interviews/${interview.id}`, { method: "PATCH", body })
-        : api<JobInterview>(`/jobs/${jobId}/interviews`, { method: "POST", body }),
+      interview ? api<Interview>(`${basePath}/${interview.id}`, { method: "PATCH", body }) : api<Interview>(basePath, { method: "POST", body }),
     onSuccess: async () => {
-      // The job's rounds live under ["jobs"], and a scheduled round adds to its activity.
-      await invalidateEntity(client, "job", jobId);
+      // The parent's rounds live under ["jobs"] or ["research"], and a scheduled round adds to activity and the hub.
+      await invalidateEntity(client, entityType, entityId);
       toast.success(interview ? "Interview updated" : "Interview added");
       onDone();
     },
@@ -173,7 +183,19 @@ function InterviewFormBody({ jobId, interview, onDone }: { jobId: string; interv
 }
 
 /** Add (no `interview`) or edit (with `interview`) dialog. */
-export function InterviewFormDialog({ open, onOpenChange, jobId, interview }: { open: boolean; onOpenChange: (open: boolean) => void; jobId: string; interview?: JobInterview }) {
+export function InterviewFormDialog({
+  open,
+  onOpenChange,
+  entityType,
+  entityId,
+  interview,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  entityType: InterviewParentType;
+  entityId: string;
+  interview?: Interview;
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
@@ -181,7 +203,7 @@ export function InterviewFormDialog({ open, onOpenChange, jobId, interview }: { 
           <DialogTitle>{interview ? "Edit interview" : "Add an interview"}</DialogTitle>
           <DialogDescription>{interview ? "Clear a field to remove its value." : "One round of the process, such as a screen, a technical interview or an onsite."}</DialogDescription>
         </DialogHeader>
-        <InterviewFormBody key={interview?.id ?? "new"} jobId={jobId} interview={interview} onDone={() => onOpenChange(false)} />
+        <InterviewFormBody key={interview?.id ?? "new"} entityType={entityType} entityId={entityId} interview={interview} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

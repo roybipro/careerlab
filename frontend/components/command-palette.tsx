@@ -98,7 +98,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         keywords: "add create new",
         run: () => create(c.kind),
       })),
-      ...NAV_ITEMS.map((n) => ({ id: `go-${n.href}`, group: "Go to", label: n.label, icon: n.icon, keywords: "go open page", run: go(n.href) })),
+      ...NAV_ITEMS.map((n) => ({
+        id: `go-${n.href}`,
+        group: "Go to",
+        label: n.label,
+        icon: n.icon,
+        keywords: n.href === "/interviews" ? "go open page question bank rounds schedule" : "go open page",
+        run: go(n.href),
+      })),
       {
         id: "theme",
         group: "Preferences",

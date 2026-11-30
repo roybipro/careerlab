@@ -49,7 +49,7 @@ const MAIN_CARDS: StatCard[] = [
   { key: "total_jobs", label: "Total job applications", hint: "All jobs you track", icon: Briefcase, tone: "bg-accent text-accent-foreground" },
   { key: "total_research", label: "Total research opportunities", hint: "All opportunities you track", icon: FlaskConical, tone: "bg-tone-violet-soft text-tone-violet-fg" },
   { key: "in_progress", label: "Applications in progress", hint: "Preparing, applied, assessment or interview", icon: Hourglass, tone: "bg-tone-sky-soft text-tone-sky-fg" },
-  { key: "interviews_scheduled", label: "Interviews scheduled", hint: "Jobs with an interview in the future", icon: MessagesSquare, tone: "bg-tone-amber-soft text-tone-amber-fg" },
+  { key: "interviews_scheduled", label: "Interviews scheduled", hint: "Jobs and research with an interview in the future", icon: MessagesSquare, tone: "bg-tone-amber-soft text-tone-amber-fg" },
 ];
 
 const COMPACT_CARDS: StatCard[] = [

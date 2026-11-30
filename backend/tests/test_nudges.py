@@ -82,6 +82,28 @@ def test_research_waiting_is_nudged(ana):
     ]
 
 
+def test_non_cancelled_interview_suppresses_research_no_reply_nudge(ana):
+    r = ana.post(
+        f"{API}/research",
+        json={
+            "title": "Vision RA",
+            "organization": "ETH",
+            "status": "applied",
+            "application_date": day(-20),
+        },
+    ).json()
+    # A cancelled round does not suppress the nudge.
+    ana.post(
+        f"{API}/research/{r['id']}/interviews",
+        json={"title": "Cancelled chat", "outcome": "cancelled"},
+    )
+    assert [n["id"] for n in nudges(ana)] == [r["id"]]
+
+    # A non-cancelled round suppresses the nudge.
+    ana.post(f"{API}/research/{r['id']}/interviews", json={"title": "PI call"})
+    assert nudges(ana) == []
+
+
 def test_quiet_contact_linked_to_active_work(ana):
     active = job(ana)
     closed = job(ana, company_name="Gone", status="rejected")

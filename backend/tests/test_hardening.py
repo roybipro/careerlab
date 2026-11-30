@@ -203,7 +203,7 @@ def test_nul_in_a_written_field_returns_422(ana: TestClient, db: Session) -> Non
 
 
 def test_nul_in_a_search_filter_returns_422(ana: TestClient, db: Session) -> None:
-    for path in ("jobs", "research", "contacts", "reminders"):
+    for path in ("jobs", "research", "contacts", "reminders", "interviews"):
         r = ana.get(f"{BASE}/{path}", params={"q": "a\x00b"})
         assert r.status_code == 422, path
         assert r.json()["error"]["code"] == "validation_error"

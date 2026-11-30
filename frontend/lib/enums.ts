@@ -278,6 +278,19 @@ export const SUBMISSION_STATUSES = options(["planned", "submitted", "under_revie
 
 export const INTERVIEW_OUTCOMES = options(["pending", "passed", "not_passed", "cancelled"]);
 
+export const INTERVIEW_PARENT_TYPES: Option[] = [
+  { value: "job", label: "Jobs" },
+  { value: "research", label: "Research" },
+];
+
+export const INTERVIEW_MIN_RATINGS: Option[] = [
+  { value: "1", label: "1+ stars" },
+  { value: "2", label: "2+ stars" },
+  { value: "3", label: "3+ stars" },
+  { value: "4", label: "4+ stars" },
+  { value: "5", label: "5 stars" },
+];
+
 export const INTERVIEW_TYPES: Option[] = [
   { value: "phone_screen", label: "Phone screen" },
   { value: "video", label: "Video call" },

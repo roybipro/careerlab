@@ -11,9 +11,10 @@ PostgreSQL 16, managed with Alembic migrations in `backend/alembic/versions/`. M
 - Enums are stored as plain text, with `CHECK` constraints added in the migrations.
 - `date` fields (deadlines, application dates) are stored as dates with no time zone conversion.
 - Deletes are permanent. Deleting a job, research opportunity or contact removes its notes,
-  reminders, contact links and nudge snoozes in the same transaction (and deleting a job also
-  removes its interview rounds via `ON DELETE CASCADE`). Deleting a research project removes its
-  submissions and milestones (foreign keys) and its notes and reminders. Activity logs are kept.
+  reminders, contact links and nudge snoozes in the same transaction (and deleting a job or
+  research opportunity also removes its interview rounds via `ON DELETE CASCADE`). Deleting a
+  research project removes its submissions and milestones (foreign keys) and its notes and
+  reminders. Activity logs are kept.
 
 ## ER diagram
 
@@ -31,6 +32,7 @@ erDiagram
     users ||--o{ project_milestones : owns
     users ||--o{ contacts : owns
     job_applications ||--o{ job_interviews : "job_id (FK)"
+    research_opportunities ||--o{ job_interviews : "research_id (FK)"
     research_projects ||--o{ project_submissions : "project_id (FK)"
     research_projects ||--o{ project_milestones : "project_id (FK)"
     users ||--o{ contact_links : owns
@@ -107,6 +109,7 @@ erDiagram
         uuid id PK
         uuid user_id FK
         uuid job_id FK
+        uuid research_id FK
         string title
         string interview_type
         timestamptz scheduled_at
@@ -293,9 +296,14 @@ Name, unique lowercase email, Argon2 hash and `token_version`. Changing the pass
 
 ### job_interviews
 
-One interview round of a job application (added in migration `0010`). Deleted with its user or job
-(`ON DELETE CASCADE` on both `user_id` and `job_id`).
+One interview round of a job application or research opportunity (added for jobs in migration
+`0010`, extended to research opportunities in migration `0011`). Deleted with its user, job or
+research opportunity (`ON DELETE CASCADE` on `user_id`, `job_id` and `research_id`).
 
+- `job_id`: nullable `uuid`, FK to `job_applications.id` (`ON DELETE CASCADE`).
+- `research_id`: nullable `uuid`, FK to `research_opportunities.id` (`ON DELETE CASCADE`).
+- `ck_job_interviews_parent`: `(job_id IS NOT NULL) <> (research_id IS NOT NULL)` — each round
+  belongs to either a job application or a research opportunity, never both or neither.
 - `interview_type`: `phone_screen`, `video`, `onsite`, `technical`, `behavioral`, `case_study`,
   `take_home`, `panel`, `other` (default).
 - `outcome`: `pending` (default), `passed`, `not_passed`, `cancelled`.
@@ -379,7 +387,7 @@ deadline changes, so history stays readable after the item is deleted. Timestamp
 | Table | Index |
 |---|---|
 | `job_applications`, `research_opportunities` | `(user_id, status)`, `(user_id, deadline)`, `(user_id, created_at)` |
-| `job_interviews` | `ix_job_interviews_job_user (job_id, user_id)`, `ix_job_interviews_user_scheduled (user_id, scheduled_at)` |
+| `job_interviews` | `ix_job_interviews_job_user (job_id, user_id)`, `ix_job_interviews_research_user (research_id, user_id)`, `ix_job_interviews_user_scheduled (user_id, scheduled_at)` |
 | `research_projects` | `(user_id, stage)`, `(user_id, created_at)`, `(user_id, target_date)` |
 | `project_submissions` | `(user_id, project_id)`, `(user_id, status, paper_deadline)`, `(user_id, status, abstract_deadline)` |
 | `project_milestones` | `(user_id, project_id)`, `(user_id, is_done, due_date)` |
