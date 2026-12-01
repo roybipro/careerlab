@@ -94,8 +94,8 @@ sequenceDiagram
   SHA-256 hash of the secret URL token against `users.calendar_token_hash`,
   `/notifications/email/unsubscribe` verifies a signed HS256 unsubscribe JWT (`JWT_SECRET`), and
   `POST /internal/digests` requires `Authorization: Bearer <CRON_SECRET>`.
-- Account deletion (`POST /auth/delete-account`) requires confirming the account's email address,
-  removes the `users` row (cascading across all user-owned tables) and clears the session cookie.
+- Account deletion (`POST /auth/delete-account`) requires confirming the account's email address
+  and re-authenticating (the password, or a fresh Google sign-in for Google accounts), then removes the `users` row (cascading across all user-owned tables) and clears the session cookie.
 - The login, Google sign-in, register, password-change, account deletion, `.ics` feed and export
   endpoints (`GET /account/export` and `GET /account/export/{dataset}.csv`) are rate limited in
   memory. See [api.md](api.md).

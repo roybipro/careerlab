@@ -265,6 +265,7 @@ def test_json_export_empty_account_and_sensitive_fields_excluded(client: TestCli
         res.headers["content-disposition"]
         == f'attachment; filename="careerlab-export-{today_utc}.json"'
     )
+    assert res.headers["cache-control"] == "no-store"
 
     data = res.json()
     assert set(data) == {
@@ -399,6 +400,7 @@ def test_csv_export_all_five_datasets_headers_ordering_bom_and_isolation(
             res.headers["content-disposition"]
             == f'attachment; filename="careerlab-{dataset}-{today_utc}.csv"'
         )
+        assert res.headers["cache-control"] == "no-store"
         assert "bob" not in res.text
         header, rows = _parse_csv(res.text)
         assert header == expected_header
@@ -550,7 +552,9 @@ def test_delete_account_rate_limited_5_per_minute_per_user(client: TestClient) -
     for _ in range(5):
         r = client.post(f"{API}/auth/delete-account", json={"confirm_email": "nope@x.com"})
         assert r.status_code == 422
-    blocked = client.post(f"{API}/auth/delete-account", json={"confirm_email": "ana@x.com"})
+    blocked = client.post(
+        f"{API}/auth/delete-account", json={"confirm_email": "ana@x.com", "password": PASSWORD}
+    )
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "rate_limited"
     assert client.get(f"{API}/auth/me").status_code == 200
@@ -580,7 +584,10 @@ def test_delete_account_cascades_all_12_tables_clears_cookie_and_keeps_other_use
     assert all(c > 0 for c in bob_before.values()), bob_before
 
     # Case-insensitive & whitespace-trimmed email confirmation succeeds with 204.
-    res = client.post(f"{API}/auth/delete-account", json={"confirm_email": "  ANA@X.COM  "})
+    res = client.post(
+        f"{API}/auth/delete-account",
+        json={"confirm_email": "  ANA@X.COM  ", "password": PASSWORD},
+    )
     assert res.status_code == 204
     set_cookie = res.headers["set-cookie"].lower()
     assert f"{COOKIE}=" in set_cookie
@@ -609,13 +616,57 @@ def test_delete_account_cascades_all_12_tables_clears_cookie_and_keeps_other_use
     assert second_client.get(f"{API}/auth/me").status_code == 200
 
 
-def test_delete_account_works_for_google_oauth_user(client: TestClient) -> None:
-    claims = {"email": "oauth@x.com", "email_verified": True, "name": "OAuth User"}
+def test_delete_account_requires_correct_password(client: TestClient) -> None:
+    register_user(client, "ana@x.com")
+    url = f"{API}/auth/delete-account"
+
+    missing = client.post(url, json={"confirm_email": "ana@x.com"})
+    assert missing.status_code == 422
+    assert missing.json()["error"]["details"] == [
+        {
+            "loc": ["body", "password"],
+            "message": "Enter your password to confirm",
+            "type": "password_required",
+        }
+    ]
+
+    wrong = client.post(url, json={"confirm_email": "ana@x.com", "password": "not-it-at-all"})
+    assert wrong.status_code == 422
+    assert wrong.json()["error"]["details"][0]["loc"] == ["body", "password"]
+    assert wrong.json()["error"]["details"][0]["type"] == "incorrect_password"
+
+    # A Google token cannot stand in when Google sign-in is off.
+    google = client.post(url, json={"confirm_email": "ana@x.com", "google_credential": "x"})
+    assert google.status_code == 422
+    assert google.json()["error"]["details"][0]["loc"] == ["body", "google_credential"]
+
+    assert client.get(f"{API}/auth/me").status_code == 200
+
+
+def _google_user(client: TestClient, email: str = "oauth@x.com") -> None:
+    claims = {"email": email, "email_verified": True, "name": "OAuth User"}
     with patch("app.modules.auth.service.verify_google_credential", return_value=claims):
-        login_res = client.post(f"{API}/auth/google", json={"credential": "fake-id-token"})
-    assert login_res.status_code == 200
-    assert (
-        client.post(f"{API}/auth/delete-account", json={"confirm_email": "oauth@x.com"}).status_code
-        == 204
-    )
+        assert client.post(f"{API}/auth/google", json={"credential": "t"}).status_code == 200
+
+
+def test_delete_account_google_user_reconfirms_with_google(client: TestClient) -> None:
+    _google_user(client)
+    url = f"{API}/auth/delete-account"
+
+    # The random password a Google account was created with is unknown, so the email
+    # alone or a guessed password is not enough.
+    assert client.post(url, json={"confirm_email": "oauth@x.com"}).status_code == 422
+
+    # A valid Google token for a different account is refused.
+    other = {"email": "someone@else.com", "email_verified": True}
+    with patch("app.modules.auth.service.verify_google_credential", return_value=other):
+        res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
+    assert res.status_code == 422
+    assert res.json()["error"]["details"][0]["type"] == "google_mismatch"
+    assert client.get(f"{API}/auth/me").status_code == 200
+
+    mine = {"email": "OAuth@X.com", "email_verified": True}
+    with patch("app.modules.auth.service.verify_google_credential", return_value=mine):
+        res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
+    assert res.status_code == 204
     assert client.get(f"{API}/auth/me").status_code == 401

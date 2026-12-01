@@ -147,7 +147,7 @@ export async function downloadExport(path: string, fallbackFilename: string): Pr
     anchor.click();
   } finally {
     anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
   }
 }
 

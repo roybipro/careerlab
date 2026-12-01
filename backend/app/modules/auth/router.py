@@ -108,5 +108,5 @@ def delete_account(
     body: DeleteAccountIn, response: Response, user: CurrentUser, db: DbSession
 ) -> None:
     _delete_account_limiter.check(str(user.id))
-    service.delete_account(db, user, body.confirm_email)
+    service.delete_account(db, user, body.confirm_email, body.password, body.google_credential)
     _clear_session_cookie(response)
