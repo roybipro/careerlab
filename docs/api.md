@@ -214,11 +214,11 @@ and `/health` needs a session.
 | `PATCH /notes/{id}` | Edit `kind` or `content` | |
 | `DELETE /notes/{id}` | Delete | `204` |
 | `GET /activity` | Activity history | Filters: `entity_type`, `entity_id`. Newest first |
-| `GET /dashboard/summary` | The dashboard numbers, including `active_research_projects` | Optional `today` |
+| `GET /dashboard/summary` | The dashboard numbers, including `active_research_projects`. `interviews_scheduled` counts jobs and research items with an upcoming, non-cancelled round, leaving out closed ones (jobs at offer, rejected or withdrawn; research accepted, rejected or archived), as the digest and calendar do | Optional `today` |
 | `GET /dashboard/upcoming-deadlines` | Items due in the next 14 days. Includes the kinds `project_submission_deadline` and `project_milestone`, with `project_id` and `project_title` | Optional `today` |
 | `GET /dashboard/overdue-research` | Open research project items dated before today, oldest first, at most 50 | Optional `today` |
 | `GET /dashboard/recent-activities` | The 10 most recent activity rows | |
-| `GET /dashboard/analytics` | Analytics payload: `job_status`, `research_status`, `monthly` (last 12 months), `funnel` (job and research conversion stages), `interviews` (totals, outcomes, `average_rating`, `by_type`) and `job_sources` (top 10 sources with interviewing and offer counts) | |
+| `GET /dashboard/analytics` | Analytics payload: `job_status`, `research_status`, `monthly` (last 12 months), `funnel` (job and research conversion stages; an item counts as applied when its status reached applied or later, it has an `application_date`, or it has a non-cancelled interview round, so one rejected straight from the wishlist does not), `interviews` (totals, outcomes, `average_rating`, `by_type`) and `job_sources` (top 10 sources with interviewing and offer counts) | |
 | `GET /nudges` | List follow-up nudges for quiet applications and contacts | Max 20, longest-waiting first. Optional `today` |
 | `POST /nudges/snooze` | Snooze a nudge until `today + days` | `204`. `entity_type` (`job`, `research`, `contact`), `entity_id`, `days` (1 to 90, default 7). Optional `today` |
 | `GET /calendar/feed` | Check whether the private calendar feed is enabled | Returns `{"enabled": bool}` |

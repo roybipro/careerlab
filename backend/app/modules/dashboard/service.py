@@ -65,14 +65,14 @@ APPLIED_JOB_STATUSES = (
     JobStatus.assessment,
     JobStatus.interview,
     JobStatus.offer,
-    JobStatus.rejected,
 )
+# Rejected, withdrawn or archived items count as applied only with an application date
+# (or an interview round): one dropped from the wishlist never reached the employer.
 INTERVIEWING_JOB_STATUSES = (JobStatus.interview, JobStatus.offer)
 APPLIED_RESEARCH_STATUSES = (
     ResearchStatus.applied,
     ResearchStatus.interview,
     ResearchStatus.accepted,
-    ResearchStatus.rejected,
 )
 INTERVIEWING_RESEARCH_STATUSES = (ResearchStatus.interview, ResearchStatus.accepted)
 JOB_SOURCES_LIMIT = 10
@@ -173,8 +173,12 @@ def summary(
         select(
             func.count().label("total"),
             func.count().filter(JobApplication.status.in_(IN_PROGRESS_JOB_STATUSES)).label("busy"),
+            # Same rule as the digest and calendar: a closed application's rounds don't count.
             func.count()
-            .filter(or_(JobApplication.interview_at > now, future_job_round))
+            .filter(
+                JobApplication.status.notin_(INACTIVE_JOB_STATUSES),
+                or_(JobApplication.interview_at > now, future_job_round),
+            )
             .label("interviews"),
             func.count().filter(JobApplication.status == JobStatus.offer).label("offers"),
             func.count().filter(JobApplication.status == JobStatus.rejected).label("rejected"),
@@ -198,7 +202,12 @@ def summary(
     research_row = db.execute(
         select(
             func.count().label("total"),
-            func.count().filter(future_research_round).label("interviews"),
+            func.count()
+            .filter(
+                ResearchOpportunity.status.notin_(INACTIVE_RESEARCH_STATUSES),
+                future_research_round,
+            )
+            .label("interviews"),
             func.count().filter(ResearchOpportunity.status == ResearchStatus.accepted).label("won"),
             func.count()
             .filter(ResearchOpportunity.status == ResearchStatus.rejected)
@@ -397,7 +406,13 @@ def _funnel(db: Session, user: User) -> dict[str, int]:
         select(
             func.count().label("total"),
             func.count()
-            .filter(or_(JobApplication.status.in_(APPLIED_JOB_STATUSES), has_job_iv))
+            .filter(
+                or_(
+                    JobApplication.status.in_(APPLIED_JOB_STATUSES),
+                    JobApplication.application_date.is_not(None),
+                    has_job_iv,
+                )
+            )
             .label("applied"),
             func.count()
             .filter(or_(JobApplication.status.in_(INTERVIEWING_JOB_STATUSES), has_job_iv))
@@ -411,7 +426,13 @@ def _funnel(db: Session, user: User) -> dict[str, int]:
         select(
             func.count().label("total"),
             func.count()
-            .filter(or_(ResearchOpportunity.status.in_(APPLIED_RESEARCH_STATUSES), has_res_iv))
+            .filter(
+                or_(
+                    ResearchOpportunity.status.in_(APPLIED_RESEARCH_STATUSES),
+                    ResearchOpportunity.application_date.is_not(None),
+                    has_res_iv,
+                )
+            )
             .label("applied"),
             func.count()
             .filter(or_(ResearchOpportunity.status.in_(INTERVIEWING_RESEARCH_STATUSES), has_res_iv))

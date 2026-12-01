@@ -548,6 +548,33 @@ def test_summary_counts_research_with_future_non_cancelled_rounds(db):
     assert service.summary(db, user, NOW)["interviews_scheduled"] == 1
 
 
+def test_summary_interviews_skip_closed_jobs_and_research(db):
+    """Like the digest and calendar, rounds on closed items are not 'scheduled'."""
+    from app.modules.interviews.models import JobInterview
+
+    user = make_user(db)
+    soon = NOW + timedelta(days=2)
+    open_job = add(db, user, "job", status=JobStatus.interview)
+    open_research = add(db, user, "research", status=ResearchStatus.interview)
+    closed = [
+        add(db, user, "job", status=JobStatus.rejected),
+        add(db, user, "job", status=JobStatus.withdrawn),
+    ]
+    closed_research = [
+        add(db, user, "research", status=ResearchStatus.rejected),
+        add(db, user, "research", status=ResearchStatus.archived),
+    ]
+    for job in [open_job, *closed]:
+        db.add(JobInterview(user_id=user.id, job_id=job.id, title="R", scheduled_at=soon))
+    for res in [open_research, *closed_research]:
+        db.add(JobInterview(user_id=user.id, research_id=res.id, title="R", scheduled_at=soon))
+    # The legacy single interview_at field follows the same rule.
+    add(db, user, "job", status=JobStatus.rejected, interview_at=soon)
+    db.commit()
+
+    assert service.summary(db, user, NOW)["interviews_scheduled"] == 2
+
+
 def test_analytics_funnel_monotonicity_and_interview_round_promotion(db):
     user = make_user(db)
     other = make_user(db, "bob@x.com")
@@ -575,9 +602,12 @@ def test_analytics_funnel_monotonicity_and_interview_round_promotion(db):
             outcome=InterviewOutcome.passed,
         )
     )
-    # applied, assessment, rejected -> applied (3)
+    # applied, assessment -> applied (2)
     add(db, user, "job", status=JobStatus.applied)
     add(db, user, "job", status=JobStatus.assessment)
+    # rejected after applying (application date set) -> applied
+    add(db, user, "job", status=JobStatus.rejected, application_date=date(2026, 10, 1))
+    # rejected straight from the wishlist (no date, no round) -> total only
     add(db, user, "job", status=JobStatus.rejected)
     # interview -> applied + interviewing
     add(db, user, "job", status=JobStatus.interview)
@@ -605,7 +635,8 @@ def test_analytics_funnel_monotonicity_and_interview_round_promotion(db):
         )
     )
     add(db, user, "research", status=ResearchStatus.applied)
-    add(db, user, "research", status=ResearchStatus.rejected)
+    add(db, user, "research", status=ResearchStatus.rejected, application_date=date(2026, 10, 1))
+    add(db, user, "research", status=ResearchStatus.rejected)  # never applied: total only
     add(db, user, "research", status=ResearchStatus.interview)
     add(db, user, "research", status=ResearchStatus.accepted)
 
@@ -616,11 +647,11 @@ def test_analytics_funnel_monotonicity_and_interview_round_promotion(db):
 
     funnel = service.analytics(db, user, NOW)["funnel"]
     assert funnel == {
-        "jobs_total": 8,
+        "jobs_total": 9,
         "jobs_applied": 6,
         "jobs_interviewing": 3,
         "jobs_offers": 1,
-        "research_total": 7,
+        "research_total": 8,
         "research_applied": 5,
         "research_interviewing": 3,
         "research_accepted": 1,
