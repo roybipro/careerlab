@@ -259,6 +259,7 @@ function InterviewHubRow({
               setOptimistic(next);
               thankYou.mutate(next);
             }}
+            aria-label={`Thank-you note sent for ${item.title}, ${item.parent_title}`}
           />
           Thank-you note sent
         </label>
@@ -275,7 +276,7 @@ function InterviewHubRow({
             <ChevronDown data-icon="inline-end" className={cn("transition-transform", detailsOpen && "rotate-180")} aria-hidden="true" />
           </Button>
         ) : null}
-        <Button variant="outline" size="sm" onClick={onEdit} aria-label={`Edit ${item.title}`}>
+        <Button variant="outline" size="sm" onClick={onEdit} aria-label={`Edit ${item.title}, ${item.parent_title}`}>
           <Pencil data-icon="inline-start" />
           Edit
         </Button>

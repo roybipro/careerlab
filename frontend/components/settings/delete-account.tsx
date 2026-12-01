@@ -3,9 +3,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { GOOGLE_ENABLED, GoogleButton } from "@/components/google-sign-in";
 import { TextField } from "@/components/text-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,8 +19,11 @@ import { markSessionEnding } from "@/lib/query";
 
 const schema = z.object({
   confirm_email: z.string().trim().min(1, "Enter your email address to confirm").max(254, "At most 254 characters"),
+  // Optional here: accounts that sign in with Google confirm with Google instead.
+  password: z.string().max(128, "At most 128 characters"),
 });
 type Values = z.infer<typeof schema>;
+type DeleteBody = { confirm_email: string; password?: string; google_credential?: string };
 
 export function DeleteAccount() {
   const queryClient = useQueryClient();
@@ -32,25 +36,34 @@ export function DeleteAccount() {
     handleSubmit,
     setError,
     reset,
+    trigger,
+    getValues,
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { confirm_email: "" },
+    defaultValues: { confirm_email: "", password: "" },
   });
 
   const remove = useMutation({
-    mutationFn: (values: Values) =>
-      api<void>("/auth/delete-account", {
-        method: "POST",
-        body: { confirm_email: values.confirm_email },
-      }),
+    mutationFn: (body: DeleteBody) => api<void>("/auth/delete-account", { method: "POST", body }),
     onSuccess: () => {
       markSessionEnding();
       queryClient.clear();
       hardNavigate("/login");
     },
-    onError: (e) => setFormError(applyServerErrors(e, setError, ["confirm_email"])),
+    onError: (e) => setFormError(applyServerErrors(e, setError, ["confirm_email", "password"])),
   });
+  const { mutate } = remove;
+
+  // Google confirms the account in place of a password, after the email is checked.
+  const confirmWithGoogle = useCallback(
+    async (credential: string) => {
+      setFormError(null);
+      if (!(await trigger("confirm_email"))) return;
+      mutate({ confirm_email: getValues("confirm_email"), google_credential: credential });
+    },
+    [getValues, mutate, trigger],
+  );
 
   const busy = remove.isPending || remove.isSuccess;
 
@@ -59,7 +72,7 @@ export function DeleteAccount() {
     setOpen(next);
     if (!next) {
       setFormError(null);
-      reset({ confirm_email: "" });
+      reset({ confirm_email: "", password: "" });
     }
   }
 
@@ -92,8 +105,8 @@ export function DeleteAccount() {
           </DialogHeader>
           {user.data?.email ? (
             <p className="text-sm text-muted-foreground">
-              Signed in as <strong className="font-medium text-foreground">{user.data.email}</strong>. Enter this email address below to
-              confirm.
+              Signed in as <strong className="font-medium text-foreground">{user.data.email}</strong>. Enter this email address and your
+              password below to confirm.
             </p>
           ) : null}
           <form
@@ -103,7 +116,16 @@ export function DeleteAccount() {
             className="space-y-4"
             onSubmit={handleSubmit((values) => {
               setFormError(null);
-              remove.mutate(values);
+              if (!values.password) {
+                setError("password", {
+                  type: "required",
+                  message: GOOGLE_ENABLED
+                    ? "Enter your password, or confirm with Google below"
+                    : "Enter your password to confirm",
+                });
+                return;
+              }
+              mutate(values);
             })}
           >
             {formError ? (
@@ -120,6 +142,13 @@ export function DeleteAccount() {
               error={errors.confirm_email?.message}
               {...register("confirm_email")}
             />
+            <TextField
+              label="Password"
+              type="password"
+              autoComplete="current-password"
+              error={errors.password?.message}
+              {...register("password")}
+            />
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={busy}>
                 Cancel
@@ -129,6 +158,18 @@ export function DeleteAccount() {
               </Button>
             </div>
           </form>
+          {GOOGLE_ENABLED ? (
+            <div className="space-y-3" aria-disabled={busy || undefined}>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                Signed up with Google? Confirm with Google instead
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              <div className={busy ? "pointer-events-none opacity-50" : undefined}>
+                <GoogleButton onCredential={confirmWithGoogle} text="continue_with" />
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
     </Card>

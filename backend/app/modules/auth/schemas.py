@@ -46,6 +46,10 @@ class DeleteAccountIn(BaseModel):
     confirm_email: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)
     ]
+    # Re-authentication: the account password, or for accounts that sign in with Google
+    # (and so have no usable password) a fresh Google ID token for the same email.
+    password: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    google_credential: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
 
 
 class UserOut(BaseModel):

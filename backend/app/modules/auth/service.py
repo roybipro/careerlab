@@ -2,7 +2,7 @@ import secrets
 from typing import Any
 
 import jwt
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -125,19 +125,46 @@ def change_password(db: Session, user: User, current_password: str, new_password
     db.commit()
 
 
-def delete_account(db: Session, user: User, confirm_email: str) -> None:
+def _delete_refused(field: str, message: str, type_: str) -> AppError:
+    # 422, not 401: the frontend treats 401 as an expired session and redirects to login.
+    return AppError(
+        422,
+        "validation_error",
+        message,
+        [{"loc": ["body", field], "message": message, "type": type_}],
+    )
+
+
+def delete_account(
+    db: Session,
+    user: User,
+    confirm_email: str,
+    password: str | None = None,
+    google_credential: str | None = None,
+) -> None:
     if confirm_email.strip().lower() != user.email.lower():
-        raise AppError(
-            422,
-            "validation_error",
-            "Email address does not match your account",
-            [
-                {
-                    "loc": ["body", "confirm_email"],
-                    "message": "Email address does not match your account",
-                    "type": "email_mismatch",
-                }
-            ],
+        raise _delete_refused(
+            "confirm_email", "Email address does not match your account", "email_mismatch"
         )
-    db.delete(user)
+    if password is not None:
+        if not verify_password(password, user.password_hash):
+            raise _delete_refused("password", "Password is incorrect", "incorrect_password")
+    elif google_credential is not None:
+        try:
+            claims = verify_google_credential(google_credential)
+        except AppError:
+            raise _delete_refused(
+                "google_credential", "Google confirmation failed", "google_failed"
+            ) from None
+        if str(claims["email"]).lower() != user.email.lower():
+            raise _delete_refused(
+                "google_credential",
+                "That Google account is not the one signed in here",
+                "google_mismatch",
+            )
+    else:
+        raise _delete_refused("password", "Enter your password to confirm", "password_required")
+    # A bulk DELETE is a no-op if a concurrent request already removed the row,
+    # where session.delete() would raise StaleDataError and surface as a 500.
+    db.execute(delete(User).where(User.id == user.id))
     db.commit()

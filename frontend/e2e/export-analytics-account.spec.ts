@@ -126,18 +126,33 @@ test("funnel analytics, palette interview search, JSON/CSV export and account se
   expect(csvText).toContain(company);
   expect(csvText).toMatch(/referral/i);
 
-  // 5. Delete account: wrong email fails with 422 field validation, real email deletes and redirects to /login.
+  // 5. Delete account: needs the password; wrong email or password fail with 422, then it deletes and redirects to /login.
   await page.getByRole("button", { name: "Delete account..." }).click();
   const deleteDialog = page.getByRole("dialog", { name: "Delete your account?" });
   await expect(deleteDialog).toBeVisible();
   await expect(deleteDialog.getByText(email)).toBeVisible();
 
-  await deleteDialog.getByLabel("Confirm your email").fill("wrong-account@example.com");
-  await deleteDialog.getByRole("button", { name: "Permanently delete account" }).click();
+  const submitDelete = () => deleteDialog.getByRole("button", { name: "Permanently delete account" }).click();
+  const emailField = deleteDialog.getByLabel("Confirm your email");
+  const passwordField = deleteDialog.getByLabel("Password", { exact: true });
+
+  // The password is required before anything reaches the server.
+  await emailField.fill(email);
+  await submitDelete();
+  await expect(deleteDialog.getByText(/^Enter your password/)).toBeVisible();
+
+  await emailField.fill("wrong-account@example.com");
+  await passwordField.fill(PASSWORD);
+  await submitDelete();
   await expect(deleteDialog.getByText("Email address does not match your account")).toBeVisible();
 
-  await deleteDialog.getByLabel("Confirm your email").fill(email);
-  await deleteDialog.getByRole("button", { name: "Permanently delete account" }).click();
+  await emailField.fill(email);
+  await passwordField.fill("not-the-password");
+  await submitDelete();
+  await expect(deleteDialog.getByText("Password is incorrect")).toBeVisible();
+
+  await passwordField.fill(PASSWORD);
+  await submitDelete();
   await expect(page).toHaveURL(/\/login$/);
 
   await page.getByLabel("Email", { exact: true }).fill(email);

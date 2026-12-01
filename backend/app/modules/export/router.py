@@ -28,6 +28,8 @@ def export_workspace_json(
     response.headers["Content-Disposition"] = (
         f'attachment; filename="careerlab-export-{date_str}.json"'
     )
+    # A full personal-data archive must not linger in shared browser or proxy caches.
+    response.headers["Cache-Control"] = "no-store"
     return archive
 
 
@@ -40,5 +42,8 @@ def export_dataset_csv(dataset: ExportDataset, user: CurrentUser, db: DbSession)
     return Response(
         content=content,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )

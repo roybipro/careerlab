@@ -21,22 +21,28 @@ declare global {
   }
 }
 
-/** Google Identity Services button. Renders nothing unless NEXT_PUBLIC_GOOGLE_CLIENT_ID is set. */
-export function GoogleSignIn({ next, text = "signin_with" }: { next: string | null; text?: "signin_with" | "signup_with" }) {
-  const buttonRef = useRef<HTMLDivElement>(null);
+/** True when Google sign-in is configured for this build. */
+export const GOOGLE_ENABLED = Boolean(CLIENT_ID);
 
-  const signIn = useMutation({
-    mutationFn: (credential: string) => api<User>("/auth/google", { method: "POST", body: { credential } }),
-    onSuccess: () => hardNavigate(safeNextPath(next)),
-  });
-  const { mutate } = signIn;
+/**
+ * Renders Google's button and hands each ID token it issues to `onCredential`.
+ * Renders nothing unless NEXT_PUBLIC_GOOGLE_CLIENT_ID is set.
+ */
+export function GoogleButton({
+  onCredential,
+  text = "signin_with",
+}: {
+  onCredential: (credential: string) => void;
+  text?: "signin_with" | "signup_with" | "continue_with";
+}) {
+  const buttonRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!CLIENT_ID) return;
     const render = () => {
       const id = window.google?.accounts.id;
       if (!id || !buttonRef.current) return;
-      id.initialize({ client_id: CLIENT_ID, callback: (response) => mutate(response.credential) });
+      id.initialize({ client_id: CLIENT_ID, callback: (response) => onCredential(response.credential) });
       id.renderButton(buttonRef.current, { text, size: "large", width: buttonRef.current.offsetWidth || 320 });
     };
     if (window.google) return render();
@@ -49,7 +55,19 @@ export function GoogleSignIn({ next, text = "signin_with" }: { next: string | nu
     }
     script.addEventListener("load", render);
     return () => script.removeEventListener("load", render);
-  }, [mutate, text]);
+  }, [onCredential, text]);
+
+  if (!CLIENT_ID) return null;
+  return <div ref={buttonRef} className="flex min-h-10 justify-center" />;
+}
+
+/** Google sign-in for the login and register pages. Renders nothing unless Google is configured. */
+export function GoogleSignIn({ next, text = "signin_with" }: { next: string | null; text?: "signin_with" | "signup_with" }) {
+  const signIn = useMutation({
+    mutationFn: (credential: string) => api<User>("/auth/google", { method: "POST", body: { credential } }),
+    onSuccess: () => hardNavigate(safeNextPath(next)),
+  });
+  const { mutate } = signIn;
 
   if (!CLIENT_ID) return null;
   return (
@@ -64,7 +82,7 @@ export function GoogleSignIn({ next, text = "signin_with" }: { next: string | nu
           <AlertDescription>{signIn.error.message}</AlertDescription>
         </Alert>
       ) : null}
-      <div ref={buttonRef} className="flex min-h-10 justify-center" />
+      <GoogleButton onCredential={mutate} text={text} />
     </div>
   );
 }

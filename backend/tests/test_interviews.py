@@ -228,6 +228,22 @@ def test_cancelled_round_does_not_log_interview_scheduled(ana):
         assert not any(a["action"] == "interview_scheduled" for a in activity)
 
 
+def test_reviving_cancelled_round_logs_interview_scheduled(ana):
+    job = make_job(ana)
+    created = ana.post(
+        rounds(job["id"]),
+        json={"title": "Onsite", "scheduled_at": at(days=3), "outcome": "cancelled"},
+    ).json()
+    revived = ana.patch(f"{rounds(job['id'])}/{created['id']}", json={"outcome": "pending"})
+    assert revived.status_code == 200, revived.text
+    activity = ana.get(
+        f"{API}/activity", params={"entity_type": "job", "entity_id": job["id"]}
+    ).json()["items"]
+    assert [a["metadata"]["round"] for a in activity if a["action"] == "interview_scheduled"] == [
+        "Onsite"
+    ]
+
+
 def test_parent_updated_at_bumps_on_create_real_update_and_delete(ana, db: Session):
     from sqlalchemy import update
 
