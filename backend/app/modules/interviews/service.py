@@ -180,13 +180,14 @@ def _update_for_parent[P: (JobApplication, ResearchOpportunity)](
         k: v for k, v in data.model_dump(exclude_unset=True).items() if getattr(interview, k) != v
     }
     if changes:
+        was_cancelled = interview.outcome == InterviewOutcome.cancelled
         for field, value in changes.items():
             setattr(interview, field, value)
         parent.updated_at = func.now()
-        if (
-            changes.get("scheduled_at") is not None
-            and interview.outcome != InterviewOutcome.cancelled
-        ):
+        # Log when a live round gets a new time, or a cancelled round is revived.
+        rescheduled = changes.get("scheduled_at") is not None
+        revived = was_cancelled and interview.scheduled_at is not None
+        if interview.outcome != InterviewOutcome.cancelled and (rescheduled or revived):
             _log_scheduled(db, user, spec, parent, interview)
         db.commit()
     return interview

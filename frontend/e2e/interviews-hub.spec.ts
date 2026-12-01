@@ -59,6 +59,8 @@ test("track research interviews and browse, filter, search and open rounds from 
   await page.keyboard.press("i");
   await expect(page).toHaveURL(/\/interviews$/);
   await expect(page.getByRole("heading", { name: "Interviews", level: 1 })).toBeVisible();
+  // Wait for the list to load so the hidden-question check is meaningful.
+  await expect(page.getByRole("heading", { name: "PI committee discussion" })).toBeVisible();
   await expect(page.getByText(questionText)).toBeHidden();
 
   // Upcoming tab shows the future pending round and its Join link.
