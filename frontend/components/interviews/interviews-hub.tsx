@@ -33,6 +33,7 @@ import { INTERVIEW_MIN_RATINGS, INTERVIEW_OUTCOMES, INTERVIEW_PARENT_TYPES, INTE
 import { formatDateTime, safeHttpUrl } from "@/lib/format";
 import { keys } from "@/lib/keys";
 import type { Interview, InterviewListItem, InterviewView, Paginated } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -377,8 +378,7 @@ export function InterviewsHub() {
   });
   usePageClamp(query, page, update);
 
-  const [mountedAt] = useState(() => Date.now());
-  const nowDate = new Date(query.dataUpdatedAt || mountedAt);
+  const nowDate = new Date(useNow());
   const activeTabStop = focusedTab && TABS.some((t) => t.value === focusedTab) ? focusedTab : tab.value;
 
   function focusTabAt(index: number) {

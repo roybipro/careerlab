@@ -16,6 +16,7 @@ import { INTERVIEW_TYPES, optionLabel } from "@/lib/enums";
 import { formatDateTime, safeHttpUrl } from "@/lib/format";
 import { invalidateEntity, keys } from "@/lib/keys";
 import type { Interview, InterviewParentType } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 
 function InterviewRow({
@@ -208,9 +209,8 @@ export function InterviewsPanel({ entityType, entityId }: { entityType: Intervie
     },
   });
 
-  // Judged at the moment the list was last fetched, so relative labels refresh with the data.
-  const [mountedAt] = useState(() => Date.now());
-  const now = query.dataUpdatedAt || mountedAt;
+  // Ticks every minute so relative labels and "next" stay right across midnight.
+  const now = useNow();
   const nowDate = new Date(now);
   const next = query.data?.find((i) => i.outcome === "pending" && i.scheduled_at && new Date(i.scheduled_at).getTime() >= now);
 

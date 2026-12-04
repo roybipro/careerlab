@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import SQLColumnExpression, and_, func, or_, select
+from sqlalchemy import SQLColumnExpression, and_, delete, func, or_, select, update
 from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.errors import AppError, not_found
 from app.core.lists import ListParams, Page, contains
@@ -189,7 +190,13 @@ def _update_for_parent[P: (JobApplication, ResearchOpportunity)](
         revived = was_cancelled and interview.scheduled_at is not None
         if interview.outcome != InterviewOutcome.cancelled and (rescheduled or revived):
             _log_scheduled(db, user, spec, parent, interview)
-        db.commit()
+        try:
+            db.commit()
+        except StaleDataError:
+            # A concurrent request deleted the round (or its parent) after we loaded it:
+            # the UPDATE matched no row. Report it as gone rather than a 500.
+            db.rollback()
+            raise not_found() from None
     return interview
 
 
@@ -201,8 +208,21 @@ def _delete_for_parent[P: (JobApplication, ResearchOpportunity)](
     interview_id: uuid.UUID,
 ) -> None:
     parent = _get_parent(db, user, spec, parent_id)
-    db.delete(_get_round(db, user, spec, parent_id, interview_id))
-    parent.updated_at = func.now()
+    _get_round(db, user, spec, parent_id, interview_id)  # 404 if it never existed
+    # Bulk statements are no-ops if a concurrent request already removed the round (or
+    # its parent), where session.delete()/attribute flushes would hit StaleDataError.
+    db.execute(
+        delete(JobInterview).where(
+            JobInterview.id == interview_id,
+            JobInterview.user_id == user.id,
+            spec.fk_col == parent_id,
+        )
+    )
+    db.execute(
+        update(spec.model)
+        .where(spec.model.id == parent.id, spec.model.user_id == user.id)
+        .values(updated_at=func.now())
+    )
     db.commit()
 
 
@@ -265,7 +285,7 @@ def _to_list_item(
             **base,
             parent_type="job",
             parent_id=job.id,
-            parent_title=f"{job.company_name} \u2014 {job.position_title}",
+            parent_title=job_label(job),
             parent_subtitle=job.company_name,
         )
     assert research is not None
@@ -273,7 +293,7 @@ def _to_list_item(
         **base,
         parent_type="research",
         parent_id=research.id,
-        parent_title=f"{research.organization} \u2014 {research.title}",
+        parent_title=research_label(research),
         parent_subtitle=research.organization,
     )
 
@@ -311,13 +331,14 @@ def list_all_interviews(
         case InterviewView.upcoming:
             stmt = stmt.where(
                 JobInterview.outcome == InterviewOutcome.pending,
-                JobInterview.scheduled_at >= instant,
+                JobInterview.scheduled_at > instant,
             )
             default_sort = "scheduled_at"
         case InterviewView.past:
+            # Complement of "upcoming" among dated rounds (dashboard/digest/nudges use > now).
             stmt = stmt.where(
                 or_(
-                    JobInterview.scheduled_at < instant,
+                    JobInterview.scheduled_at <= instant,
                     JobInterview.outcome != InterviewOutcome.pending,
                 )
             )

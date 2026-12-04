@@ -26,8 +26,17 @@ test("dragging a card to another column changes its status", async ({ page }) =>
   await page.goto("/jobs?view=kanban");
   const wishlist = page.getByRole("region", { name: "Wishlist, 1 cards" });
   const preparing = page.getByRole("region", { name: "Preparing, 0 cards" });
-  const statusSaved = page.waitForResponse((r) => r.url().includes("/api/v1/jobs/") && r.request().method() === "PATCH" && r.ok());
-  await drag(page, wishlist.getByRole("link", { name: new RegExp(company) }), preparing);
+  const card = wishlist.getByRole("link", { name: new RegExp(company) });
+  const jobId = (await card.getAttribute("href"))?.split("/").filter(Boolean).pop()?.split("?")[0];
+  expect(jobId).toBeTruthy();
+  const statusSaved = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname.endsWith(`/api/v1/jobs/${jobId}`) &&
+      r.request().method() === "PATCH" &&
+      (r.request().postData() ?? "").includes("preparing") &&
+      r.ok(),
+  );
+  await drag(page, card, preparing);
 
   await expect(page.getByRole("region", { name: "Preparing, 1 cards" })).toContainText(company);
   await expect(page.getByRole("region", { name: "Wishlist, 0 cards" })).not.toContainText(company);

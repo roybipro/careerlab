@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from app.modules.auth.models import User
 from app.modules.interviews import service as interviews_service
 from app.modules.interviews.models import JobInterview
 from app.modules.interviews.schemas import InterviewFilters, InterviewView
+from tests.conftest import engine as test_engine
 from tests.conftest import register_user
 
 API = "/api/v1"
@@ -394,6 +396,41 @@ def test_isolation_wrong_parent_and_wrong_kind(ana, second_client):
     assert ana.get(research_rounds(res["id"])).json()[0]["title"] == "Lab Screen"
 
 
+def _delete_round_after_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a concurrent request deleting the round right after this one loaded it."""
+    original = interviews_service._get_round
+
+    def racing_get_round(*args, **kwargs):
+        interview = original(*args, **kwargs)
+        with test_engine.begin() as conn:
+            conn.execute(sa_delete(JobInterview).where(JobInterview.id == interview.id))
+        return interview
+
+    monkeypatch.setattr(interviews_service, "_get_round", racing_get_round)
+
+
+def test_delete_racing_another_delete_is_idempotent(ana, monkeypatch):
+    job = make_job(ana)
+    res = make_research(ana)
+    jr = ana.post(rounds(job["id"]), json={"title": "Screen"}).json()
+    rr = ana.post(research_rounds(res["id"]), json={"title": "Lab chat"}).json()
+    _delete_round_after_load(monkeypatch)
+    assert ana.delete(f"{rounds(job['id'])}/{jr['id']}").status_code == 204
+    assert ana.delete(f"{research_rounds(res['id'])}/{rr['id']}").status_code == 204
+    assert ana.get(rounds(job["id"])).json() == []
+    monkeypatch.undo()
+    # A round that never existed (or is already gone) is still a 404.
+    assert ana.delete(f"{rounds(job['id'])}/{jr['id']}").status_code == 404
+
+
+def test_update_racing_a_delete_is_404(ana, monkeypatch):
+    job = make_job(ana)
+    jr = ana.post(rounds(job["id"]), json={"title": "Screen"}).json()
+    _delete_round_after_load(monkeypatch)
+    r = ana.patch(f"{rounds(job['id'])}/{jr['id']}", json={"title": "Renamed"})
+    assert r.status_code == 404
+
+
 def test_delete_round_and_parent_cascade(ana, db: Session):
     job = make_job(ana)
     a = ana.post(rounds(job["id"]), json={"title": "A"}).json()
@@ -490,6 +527,10 @@ def test_hub_parent_metadata_and_views(ana, db: Session):
             "questions": "Why genomics?",
         },
     ).json()
+    at_now_pending = ana.post(
+        rounds(job["id"]),
+        json={"title": "Exactly now pending", "scheduled_at": now.isoformat()},
+    ).json()
     undated_pending = ana.post(rounds(job["id"]), json={"title": "Undated pending"}).json()
     undated_passed = ana.post(
         research_rounds(res["id"]), json={"title": "Undated passed", "outcome": "passed"}
@@ -508,14 +549,15 @@ def test_hub_parent_metadata_and_views(ana, db: Session):
     all_page = interviews_service.list_all_interviews(
         db, user, ListParams(), InterviewFilters(view=InterviewView.all), now=now
     )
-    assert all_page.total == 6
-    assert [str(i.id) for i in all_page.items[:4]] == [
+    assert all_page.total == 7
+    assert [str(i.id) for i in all_page.items[:5]] == [
         later["id"],
         future_done["id"],
         soon["id"],
+        at_now_pending["id"],
         past_pending["id"],
     ]
-    assert {str(i.id) for i in all_page.items[4:]} == {
+    assert {str(i.id) for i in all_page.items[5:]} == {
         undated_pending["id"],
         undated_passed["id"],
     }
@@ -524,24 +566,33 @@ def test_hub_parent_metadata_and_views(ana, db: Session):
     job_item = by_id[soon["id"]]
     assert job_item.parent_type == "job"
     assert str(job_item.parent_id) == job["id"]
-    assert job_item.parent_title == "Fernwood \u2014 Data Analyst"
+    assert job_item.parent_title == "Data Analyst at Fernwood"
     assert job_item.parent_subtitle == "Fernwood"
 
     res_item = by_id[later["id"]]
     assert res_item.parent_type == "research"
     assert str(res_item.parent_id) == res["id"]
-    assert res_item.parent_title == "Ashgrove \u2014 ML Fellowship"
+    assert res_item.parent_title == "ML Fellowship (Ashgrove)"
     assert res_item.parent_subtitle == "Ashgrove"
 
-    # upcoming: outcome == pending AND scheduled_at >= now; default sort scheduled_at ASC!
-    assert view_ids(InterviewView.upcoming) == [soon["id"], later["id"]]
+    # upcoming: outcome == pending AND scheduled_at > now (matches dashboard/digest/nudges);
+    # default sort scheduled_at ASC. A round at exactly now is no longer upcoming...
+    upcoming = view_ids(InterviewView.upcoming)
+    assert upcoming == [soon["id"], later["id"]]
 
-    # past: (scheduled_at < now) OR (outcome != pending); default sort -scheduled_at, NULLS LAST!
-    assert view_ids(InterviewView.past) == [
+    # past: (scheduled_at <= now) OR (outcome != pending); default sort -scheduled_at, NULLS LAST.
+    # ...so it lands in past: the two views partition dated rounds with no gap or overlap.
+    past = view_ids(InterviewView.past)
+    assert past == [
         future_done["id"],
+        at_now_pending["id"],
         past_pending["id"],
         undated_passed["id"],
     ]
+
+    assert not set(upcoming) & set(past)
+    dated = {str(i.id) for i in all_page.items if i.scheduled_at is not None}
+    assert dated <= set(upcoming) | set(past)
 
     # questions: questions IS NOT NULL; default sort -scheduled_at!
     assert view_ids(InterviewView.questions) == [later["id"], past_pending["id"]]

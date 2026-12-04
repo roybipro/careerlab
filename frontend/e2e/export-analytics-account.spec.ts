@@ -85,7 +85,7 @@ test("funnel analytics, palette interview search, JSON/CSV export and account se
   await paletteInput.fill("Raft");
   const listbox = page.getByRole("listbox", { name: "Results" });
   await expect(listbox.getByText("Interviews", { exact: true })).toBeVisible();
-  const interviewOption = listbox.getByRole("option", { name: new RegExp(`System design — ${company}`) });
+  const interviewOption = listbox.getByRole("option", { name: new RegExp(`System design — .*${company}`) });
   await expect(interviewOption).toHaveAttribute("aria-selected", "true");
   await paletteInput.press("Enter");
   await expect(page).toHaveURL(jobUrl);
