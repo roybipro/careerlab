@@ -83,8 +83,14 @@ test("track research interviews and browse, filter, search and open rounds from 
   await expect(page.getByRole("heading", { name: "PI committee discussion" })).toBeVisible();
 
   const searchbox = page.getByRole("searchbox");
+  // The search is debounced into the URL; wait for the list request that actually carries q.
+  const searched = page.waitForResponse((r) => {
+    const u = new URL(r.url());
+    return u.pathname.endsWith("/api/v1/interviews") && u.searchParams.get("q") === "confounders" && r.ok();
+  });
   await searchbox.fill("confounders");
   await expect(page).toHaveURL(/q=confounders/);
+  await searched;
   await expect(page.getByRole("heading", { name: "PI committee discussion" })).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
