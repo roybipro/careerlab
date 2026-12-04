@@ -475,7 +475,10 @@ def _interview_analytics(db: Session, user: User, now: datetime) -> dict[str, An
             func.count()
             .filter(JobInterview.outcome == InterviewOutcome.cancelled)
             .label("cancelled"),
-            func.avg(JobInterview.rating).label("avg_rating"),
+            # A cancelled round never happened, so a rating left on it is not counted.
+            func.avg(JobInterview.rating)
+            .filter(JobInterview.outcome != InterviewOutcome.cancelled)
+            .label("avg_rating"),
         ).where(JobInterview.user_id == user.id)
     ).one()
 

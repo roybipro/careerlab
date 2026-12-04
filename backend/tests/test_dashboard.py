@@ -733,7 +733,7 @@ def test_analytics_interviews_breakdown_rating_and_type_order(db):
                 outcome=InterviewOutcome.not_passed,
                 rating=4,
             ),
-            # Cancelled (unrated)
+            # Cancelled, with a stale rating left on it: excluded from the average
             JobInterview(
                 user_id=user.id,
                 job_id=job.id,
@@ -741,6 +741,7 @@ def test_analytics_interviews_breakdown_rating_and_type_order(db):
                 interview_type=InterviewType.other,
                 outcome=InterviewOutcome.cancelled,
                 scheduled_at=NOW + timedelta(days=3),
+                rating=1,
             ),
             # Other user's interview (must be excluded)
             JobInterview(
