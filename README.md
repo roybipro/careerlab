@@ -209,12 +209,16 @@ The digest is off until email is configured. Without it, Settings says email is 
 1. Create a [Resend](https://resend.com) account, verify a sending domain, and create an API key.
 2. On the API (Render), set `RESEND_API_KEY` and `EMAIL_FROM`, for example
    `CareerLab <digest@yourdomain.com>`. `render.yaml` also generates a `CRON_SECRET`.
-3. In the GitHub repository, add two Actions secrets: `DIGEST_URL`, which is the site URL such as
-   `https://careerlab-opal.vercel.app` with no trailing slash, and `CRON_SECRET`, with the same
-   value as on Render.
-4. `.github/workflows/digest.yml` then calls `POST /api/v1/internal/digests` every day at 07:00
-   UTC. Run it once from the Actions tab to check it. Each user gets at most one digest a day,
-   so a retry is safe.
+3. On Vercel, add the environment variable `CRON_SECRET` for Production, with the same value as on
+   Render, then redeploy. Vercel Cron (`frontend/vercel.json`) then calls `/api/cron/digest` every
+   day between 07:00 and 08:00 UTC, which asks the API to send the digests. To check it, open the
+   project's **Settings**, **Cron Jobs**, click **Run** and look at the logs.
+4. Optional backup, for a day when Vercel Cron fails: in the GitHub repository, add two Actions
+   secrets, `DIGEST_URL`, which is the site URL such as `https://careerlab-opal.vercel.app` with no
+   trailing slash, and the same `CRON_SECRET`. `.github/workflows/digest.yml` then calls the API
+   later in the day. GitHub often starts it hours late, so it is only a backup.
+
+Each user is handled once a day, so the two do not send twice and a retry is safe.
 
 ## Known limits
 
@@ -228,7 +232,7 @@ The digest is off until email is configured. Without it, Settings says email is 
 - A stolen session cookie stays valid until it expires after 7 days or the password changes.
 - Registration is open and emails are not verified, so an address is not confirmed as real.
 - Deletes are permanent (including account deletion in Settings). There is no trash or undo.
-- The email digest goes out once a day at 07:00 UTC for everyone, because the API has no user
+- The email digest goes out once a day between 07:00 and 08:00 UTC for everyone, because the API has no user
   time zone. Its dates are UTC dates. In-app reminder alerts are still calculated when a page
   asks for them.
 

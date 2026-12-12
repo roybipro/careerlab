@@ -277,8 +277,8 @@ Name, unique lowercase email, Argon2 hash and `token_version`. Changing the pass
   while the feed is disabled; added in migration `0008`).
 - `email_digest`: boolean opt-in for the daily email digest (default `false`; added in migration
   `0009`).
-- `last_digest_on`: UTC date the last digest was sent, so a retried run does not send twice
-  (added in migration `0009`).
+- `last_digest_on`: UTC date the user was last handled by a digest run (sent, or nothing to send),
+  so a repeated run does not send twice (added in migration `0009`).
 
 ### job_applications
 

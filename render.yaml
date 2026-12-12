@@ -31,7 +31,8 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
-      # Shared with the GitHub Actions secret of the same name (.github/workflows/digest.yml).
+      # Copy the generated value to the Vercel environment variable (frontend/vercel.json) and the
+      # GitHub Actions secret (.github/workflows/digest.yml) of the same name.
       - key: CRON_SECRET
         generateValue: true
       # The Vercel URL, with no trailing slash, for example https://careerlab.vercel.app
