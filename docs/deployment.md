@@ -157,6 +157,9 @@ seconds gets a `429` and can simply be retried.
    |---|---|
    | `API_URL` | Your Render URL, for example `https://careerlab-api-xxxx.onrender.com`, with no trailing slash and no path |
 
+   For the daily email digest, also add `CRON_SECRET` with the value Render generated (see
+   [Email digest setup](../README.md#email-digest-setup)). You can do this later, then redeploy.
+
 5. Click **Deploy**.
 
 **`API_URL` is read when the site is built, not while it runs.** Next.js writes the

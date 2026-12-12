@@ -1,8 +1,9 @@
 """The daily email digest: what is overdue, what is due in the next week, and what needs a nudge.
 
-Opt-in per user (users.email_digest). A scheduler calls POST /internal/digests once a day;
-each user gets at most one digest per UTC day (users.last_digest_on), so a retried run does
-not send twice, and nobody gets an email on a day with nothing in it.
+Opt-in per user (users.email_digest). Vercel Cron calls POST /internal/digests every morning,
+and a GitHub Actions job calls it again as a backup. Each user is handled once per UTC day
+(users.last_digest_on), so a repeated run does not send twice, and nobody gets an email on a day
+with nothing in it.
 
 "Today" is the UTC date: the API has no user time zone. The links in the email point at the
 frontend (FRONTEND_ORIGIN), which also serves the API, so the unsubscribe link is there too.
@@ -17,7 +18,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import jwt
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -345,26 +346,35 @@ def send_due_digests(db: Session, now: datetime | None = None) -> dict[str, int]
     now = datetime.now(UTC) if now is None else now.astimezone(UTC)
     today = now.date()
     counts = {"sent": 0, "skipped": 0, "failed": 0}
-    users = db.scalars(
-        select(User).where(
-            User.email_digest.is_(True),
-            or_(User.last_digest_on.is_(None), User.last_digest_on < today),
-        )
-    ).all()
-    for user in users:
+    due = and_(
+        User.email_digest.is_(True),
+        or_(User.last_digest_on.is_(None), User.last_digest_on < today),
+    )
+    for user_id in db.scalars(select(User.id).where(due)).all():
         try:
+            # Runs can overlap, so hold the user's row while sending and check again that they
+            # are still due. Another run's locked row is skipped: that run is sending it.
+            # NO KEY UPDATE (key_share) does not block the user from adding records meanwhile.
+            user = db.scalar(
+                select(User)
+                .where(User.id == user_id, due)
+                .with_for_update(skip_locked=True, key_share=True)
+                .execution_options(populate_existing=True)
+            )
+            if user is None:
+                db.commit()
+                continue
             sent = send_digest(db, user, now)
+            # Also set when there was nothing to send, so that a backup run hours later does not
+            # turn the morning email into an evening one.
+            user.last_digest_on = today
+            db.commit()
         except Exception:
             # One user's failure (the email provider, or their data) must not stop the rest.
             # Logged without the address; the next run tries again.
-            logger.exception("Digest failed for user %s", user.id)
+            logger.exception("Digest failed for user %s", user_id)
             db.rollback()
             counts["failed"] += 1
             continue
-        if sent:
-            user.last_digest_on = today
-            db.commit()
-            counts["sent"] += 1
-        else:
-            counts["skipped"] += 1
+        counts["sent" if sent else "skipped"] += 1
     return counts

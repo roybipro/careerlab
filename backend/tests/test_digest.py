@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.modules.auth.models import User
 from app.modules.digest import email, service
-from tests.conftest import register_user
+from tests.conftest import engine, register_user
 
 API = "/api/v1"
 SETTINGS = f"{API}/notifications/email"
@@ -92,6 +92,28 @@ def test_nothing_to_say_sends_nothing(ana, email_on):
     ana.put(SETTINGS, json={"enabled": True})
     assert run(ana).json() == {"sent": 0, "skipped": 1, "failed": 0}
     assert email_on == []
+
+    # The user is done for the day: a backup run in the evening does not email them after all.
+    with_work(ana)
+    assert run(ana).json() == {"sent": 0, "skipped": 0, "failed": 0}
+    assert email_on == []
+
+
+def test_overlapping_runs_send_once(ana, email_on, monkeypatch):
+    with_work(ana)
+    ana.put(SETTINGS, json={"enabled": True})
+    second_run: list[dict[str, int]] = []
+
+    def send_while_another_run_starts(**kw: Any) -> None:
+        email_on.append(kw)
+        if len(email_on) == 1:
+            with Session(engine) as other:
+                second_run.append(service.send_due_digests(other))
+
+    monkeypatch.setattr(email, "send_email", send_while_another_run_starts)
+    assert run(ana).json() == {"sent": 1, "skipped": 0, "failed": 0}
+    assert second_run == [{"sent": 0, "skipped": 0, "failed": 0}]
+    assert len(email_on) == 1
 
 
 def test_users_who_did_not_opt_in_get_nothing(ana, email_on):

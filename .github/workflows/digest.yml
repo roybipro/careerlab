@@ -1,15 +1,17 @@
 name: Daily email digest
 
-# Asks the API to send today's digests. The API sends each user at most one a day, so a
-# retry or a manual run is safe. Needs two repository secrets:
+# The backup for Vercel Cron (frontend/vercel.json), which normally sends the digests: GitHub
+# often starts scheduled runs many hours late. Asks the API to send today's digests. The API
+# handles each user once a day, so this does nothing when Vercel Cron has already run, and a retry
+# or a manual run is safe. Needs two repository secrets:
 #   DIGEST_URL   the site URL, e.g. https://careerlab-opal.vercel.app (no trailing slash)
 #   CRON_SECRET  the same value as the API's CRON_SECRET
 # Without them the job does nothing.
 
 on:
   schedule:
-    # 07:00 UTC every day. GitHub may start scheduled runs a little late.
-    - cron: "0 7 * * *"
+    # After Vercel Cron, which runs between 07:00 and 08:00 UTC.
+    - cron: "23 8 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -26,6 +28,11 @@ jobs:
         run: |
           if [ -z "$DIGEST_URL" ] || [ -z "$CRON_SECRET" ]; then
             echo "DIGEST_URL or CRON_SECRET is not set; skipping."
+            exit 0
+          fi
+          # A run this early is yesterday's, started late. Sending now would use up today's digest.
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%-H)" -lt 8 ]; then
+            echo "Too early for today's digest; leaving it to Vercel Cron."
             exit 0
           fi
           # The free API plan sleeps when idle: retry while it wakes up.

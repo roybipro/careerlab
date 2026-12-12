@@ -143,5 +143,9 @@ sequenceDiagram
 - `.github/workflows/ci.yml` runs backend lint, type checks and tests, the frontend lint,
   type check and build, a gitleaks scan of the full history, and on pull requests the Playwright
   end-to-end suite against the full Compose stack.
-- `.github/workflows/digest.yml` triggers daily at 07:00 UTC (and via `workflow_dispatch`) to call
-  `POST /api/v1/internal/digests` using the `DIGEST_URL` and `CRON_SECRET` Actions secrets.
+- Vercel Cron (`frontend/vercel.json`) calls `GET /api/cron/digest` daily between 07:00 and 08:00
+  UTC. That route handler checks `CRON_SECRET` and calls `POST /api/v1/internal/digests`, retrying
+  while the API wakes up.
+- `.github/workflows/digest.yml` is the backup: later in the day (and via `workflow_dispatch`) it
+  calls the same endpoint using the `DIGEST_URL` and `CRON_SECRET` Actions secrets. It does nothing
+  for users already handled that day.

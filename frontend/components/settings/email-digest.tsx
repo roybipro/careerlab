@@ -72,7 +72,7 @@ export function EmailDigest() {
           Daily email digest
         </CardTitle>
         <CardDescription>
-          One email in the morning (07:00 UTC) with what is overdue, what is due in the next week and what is worth a follow-up. Nothing is
+          One email in the morning (between 07:00 and 08:00 UTC) with what is overdue, what is due in the next week and what is worth a follow-up. Nothing is
           sent on days with nothing in it.
         </CardDescription>
       </CardHeader>

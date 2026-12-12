@@ -79,7 +79,7 @@ class DigestRun(BaseModel):
 def run_digests(
     db: DbSession, authorization: Annotated[str | None, Header()] = None
 ) -> dict[str, int]:
-    """Sends today's digests. Called once a day by the scheduler with the CRON_SECRET."""
+    """Sends today's digests. Called by the daily schedulers with the CRON_SECRET."""
     settings = get_settings()
     if not settings.CRON_SECRET:
         raise AppError(404, "not_found", "Resource not found")
