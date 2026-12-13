@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = False
     FRONTEND_ORIGIN: str = "http://localhost:3000"
     TRUST_PROXY: bool = False
+    # With TRUST_PROXY, which X-Forwarded-For entry is the client: 0 takes the first (leftmost),
+    # which a client can forge if any proxy appends rather than replaces the header; N >= 1
+    # takes the Nth from the right, i.e. the entry added by the outermost of N trusted proxies.
+    TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=10)
     # Per-IP limit on POST /auth/register. Only the end-to-end test environment raises it.
     RATE_LIMIT_REGISTER_PER_MINUTE: int = 5
     # Limit on POST /auth/register across all IPs, a backstop if forwarded IPs are spoofed.

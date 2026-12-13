@@ -75,6 +75,16 @@ def test_unknown_link_is_404(client):
     assert client.get(f"{API}/calendar/not-a-real-token.ics").status_code == 404
 
 
+def test_guessing_links_is_limited_per_ip_without_blocking_real_feeds(ana):
+    path = turn_on(ana)
+    ana.cookies.clear()
+    for i in range(30):
+        assert ana.get(f"{API}/calendar/guess-{i}.ics").status_code == 404, i
+    assert ana.get(f"{API}/calendar/guess-x.ics").status_code == 429
+    # Same IP, real link: still served.
+    fetch(ana, path)
+
+
 def test_feed_settings_need_login(client):
     assert client.get(FEED).status_code == 401
     assert client.post(FEED).status_code == 401

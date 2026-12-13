@@ -71,6 +71,7 @@ erDiagram
         string password_hash
         int token_version
         string calendar_token_hash UK
+        string google_sub UK
         boolean email_digest
         date last_digest_on
         timestamptz created_at
@@ -279,6 +280,9 @@ Name, unique lowercase email, Argon2 hash and `token_version`. Changing the pass
   `0009`).
 - `last_digest_on`: UTC date the user was last handled by a digest run (sent, or nothing to send),
   so a repeated run does not send twice (added in migration `0009`).
+- `google_sub`: Google's stable account ID, set on the first Google sign-in (`UNIQUE`, null for
+  accounts that never used Google; added in migration `0012`). Google sign-in looks it up before
+  the email.
 
 ### job_applications
 

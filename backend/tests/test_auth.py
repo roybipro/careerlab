@@ -277,6 +277,23 @@ def test_client_ip_uses_forwarded_for_only_when_proxy_is_trusted(
     assert client_ip(_request({})) == "10.0.0.1"
 
 
+def test_client_ip_counts_trusted_proxy_hops_from_the_right(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "TRUST_PROXY", True)
+    monkeypatch.setattr(get_settings(), "TRUSTED_PROXY_HOPS", 2)
+    # The client forged the first entry; the two proxies appended the rest.
+    forged = _request({"X-Forwarded-For": "1.2.3.4, 203.0.113.7, 10.1.1.1"})
+    assert client_ip(forged) == "203.0.113.7"
+    assert client_ip(_request({"X-Forwarded-For": "203.0.113.7, 10.1.1.1"})) == "203.0.113.7"
+    # Fewer entries than proxies: the leftmost is the best guess.
+    assert client_ip(_request({"X-Forwarded-For": "203.0.113.9"})) == "203.0.113.9"
+    # A garbage entry in the trusted position falls back to the socket.
+    assert client_ip(_request({"X-Forwarded-For": "1.2.3.4, nope, 10.1.1.1"})) == "10.0.0.1"
+    monkeypatch.setattr(get_settings(), "TRUSTED_PROXY_HOPS", 1)
+    assert client_ip(forged) == "10.1.1.1"
+
+
 def test_register_global_backstop_returns_429(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -322,6 +339,7 @@ def _google_token(key, **overrides) -> str:
         "email": "Ana@X.com",
         "email_verified": True,
         "name": "Ana Google",
+        "sub": "google-sub-ana",
         **overrides,
     }
     return jwt.encode(claims, key, algorithm="RS256")
@@ -356,6 +374,7 @@ def test_google_login_signs_in_existing_account(client: TestClient, google_key) 
         {"aud": "someone-else"},
         {"iss": "https://evil.example"},
         {"email_verified": False},
+        {"sub": ""},
         {"exp": datetime.now(UTC) - timedelta(minutes=5)},
     ],
 )
@@ -373,3 +392,45 @@ def test_google_login_rejects_token_signed_by_another_key(client: TestClient, go
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     response = client.post(f"{BASE}/google", json={"credential": _google_token(other)})
     assert response.status_code == 401
+
+
+def test_google_login_takes_over_a_pre_registered_account(
+    client: TestClient, second_client: TestClient, google_key
+) -> None:
+    # Someone registers Ana's address with their own password before she ever signs up.
+    squatter = register_user(second_client, email="ana@x.com")
+    assert second_client.get(f"{BASE}/me").status_code == 200
+
+    response = client.post(f"{BASE}/google", json={"credential": _google_token(google_key)})
+    assert response.status_code == 200
+    assert response.json()["id"] == squatter["id"]
+
+    # The squatter's session and password no longer work.
+    assert second_client.get(f"{BASE}/me").status_code == 401
+    login = second_client.post(f"{BASE}/login", json={"email": "ana@x.com", "password": PASSWORD})
+    assert login.status_code == 401
+    # Ana's Google session does.
+    assert client.get(f"{BASE}/me").status_code == 200
+
+
+def test_google_login_is_bound_to_the_google_account(client: TestClient, google_key) -> None:
+    first = client.post(f"{BASE}/google", json={"credential": _google_token(google_key)})
+    assert first.status_code == 200
+    # Signing in again does not sign anyone out.
+    again = client.post(f"{BASE}/google", json={"credential": _google_token(google_key)})
+    assert again.status_code == 200
+    assert client.get(f"{BASE}/me").status_code == 200
+
+    # The user changes their email here: the same Google account still finds them.
+    assert client.patch(f"{BASE}/me", json={"email": "ana.new@x.com"}).status_code == 200
+    renamed = client.post(
+        f"{BASE}/google", json={"credential": _google_token(google_key, email="ana@x.com")}
+    )
+    assert renamed.json()["id"] == first.json()["id"]
+
+    # Another Google account with the account's current email is refused.
+    other = client.post(
+        f"{BASE}/google",
+        json={"credential": _google_token(google_key, sub="someone-else", email="ana.new@x.com")},
+    )
+    assert other.status_code == 401

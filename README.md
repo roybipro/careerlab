@@ -231,6 +231,9 @@ Each user is handled once a day, so the two do not send twice and a retry is saf
   a single API instance.
 - A stolen session cookie stays valid until it expires after 7 days or the password changes.
 - Registration is open and emails are not verified, so an address is not confirmed as real.
+  Signing in with Google proves it: the first Google sign-in to an account with a password
+  replaces that password and signs out other sessions, so the account then signs in with Google
+  only (there is no way to set a password without the current one).
 - Deletes are permanent (including account deletion in Settings). There is no trash or undo.
 - The email digest goes out once a day between 07:00 and 08:00 UTC for everyone, because the API has no user
   time zone. Its dates are UTC dates. In-app reminder alerts are still calculated when a page

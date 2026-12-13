@@ -644,7 +644,7 @@ def test_delete_account_requires_correct_password(client: TestClient) -> None:
 
 
 def _google_user(client: TestClient, email: str = "oauth@x.com") -> None:
-    claims = {"email": email, "email_verified": True, "name": "OAuth User"}
+    claims = {"email": email, "email_verified": True, "name": "OAuth User", "sub": "sub-oauth"}
     with patch("app.modules.auth.service.verify_google_credential", return_value=claims):
         assert client.post(f"{API}/auth/google", json={"credential": "t"}).status_code == 200
 
@@ -658,14 +658,20 @@ def test_delete_account_google_user_reconfirms_with_google(client: TestClient) -
     assert client.post(url, json={"confirm_email": "oauth@x.com"}).status_code == 422
 
     # A valid Google token for a different account is refused.
-    other = {"email": "someone@else.com", "email_verified": True}
+    other = {"email": "someone@else.com", "email_verified": True, "sub": "sub-other"}
     with patch("app.modules.auth.service.verify_google_credential", return_value=other):
         res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
     assert res.status_code == 422
     assert res.json()["error"]["details"][0]["type"] == "google_mismatch"
     assert client.get(f"{API}/auth/me").status_code == 200
 
-    mine = {"email": "OAuth@X.com", "email_verified": True}
+    # Right email, but a different Google account than the one linked here.
+    same_email = {"email": "oauth@x.com", "email_verified": True, "sub": "sub-other"}
+    with patch("app.modules.auth.service.verify_google_credential", return_value=same_email):
+        res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
+    assert res.json()["error"]["details"][0]["type"] == "google_mismatch"
+
+    mine = {"email": "OAuth@X.com", "email_verified": True, "sub": "sub-oauth"}
     with patch("app.modules.auth.service.verify_google_credential", return_value=mine):
         res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
     assert res.status_code == 204

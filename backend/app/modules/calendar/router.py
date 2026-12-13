@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Response
+from fastapi import APIRouter, Depends, Path, Request, Response
 from pydantic import BaseModel
 
 from app.core.deps import CurrentUser, DbSession, require_csrf
-from app.core.rate_limit import RateLimiter
+from app.core.errors import AppError
+from app.core.rate_limit import RateLimiter, client_ip
 from app.modules.calendar import service
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
@@ -12,6 +13,9 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 # Calendar apps poll on their own schedule (Google every few hours, Apple as often as every
 # few minutes); this only stops one link being hammered.
 _feed_limiter = RateLimiter(limit=60, window_seconds=3600)
+# Unknown links, counted per IP. Only misses are counted, so a calendar service polling for
+# many users from one address is never blocked from real feeds by someone's stale link.
+_feed_miss_limiter = RateLimiter(limit=30, window_seconds=600)
 
 FEED_PATH = "/api/v1/calendar/{token}.ics"
 
@@ -44,9 +48,14 @@ def disable_feed(user: CurrentUser, db: DbSession) -> None:
 
 
 @router.get("/{token}.ics", response_class=Response)
-def feed(token: Annotated[str, Path(max_length=128)], db: DbSession) -> Response:
+def feed(token: Annotated[str, Path(max_length=128)], request: Request, db: DbSession) -> Response:
     """The feed itself. No session: the secret in the link is the credential."""
-    user = service.user_for_token(db, token)
+    try:
+        user = service.user_for_token(db, token)
+    except AppError:
+        # Past the limit, guessing gets 429 instead of 404.
+        _feed_miss_limiter.check(client_ip(request))
+        raise
     # Counted per user, after the lookup, so made-up links cannot crowd out real ones.
     _feed_limiter.check(str(user.id))
     return Response(
