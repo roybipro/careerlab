@@ -128,11 +128,14 @@ Limits are counted in memory per API process, per rolling minute (or rolling hou
 | `POST /auth/delete-account` | 5 per user |
 | `GET /account/export` | 10 per user |
 | `GET /account/export/{dataset}.csv` | 20 per user |
-| `GET /calendar/{token}.ics` | 60 per hour per user |
+| `GET /calendar/{token}.ics` | 60 per hour per user; unknown links 30 per 10 minutes per client IP (only misses count, so real feeds polled from the same address are never blocked) |
+| Interview round writes (`POST`/`PATCH`/`DELETE` under `/jobs/{id}/interviews` and `/research/{id}/interviews`) | 60 per user, shared |
 
-The client IP is the connection's address, or the first `X-Forwarded-For` entry when
-`TRUST_PROXY=true`, and only when that entry is a valid IP address (anything else falls back to
-the connection's address). Counters reset when the API restarts and are not shared between
+The client IP is the connection's address unless `TRUST_PROXY=true`. Then it is an
+`X-Forwarded-For` entry: the first one when `TRUSTED_PROXY_HOPS=0` (the default), or the Nth from
+the right when `TRUSTED_PROXY_HOPS=N`, which a client cannot forge because the proxies append to
+the header. If there are fewer entries than hops, the first is used; an entry that is not a valid
+IP address falls back to the connection's address. Counters reset when the API restarts and are not shared between
 instances.
 
 Each limiter keeps at most 10,000 keys. Once that is reached and no expired key can be dropped,
@@ -154,7 +157,7 @@ and `/health` needs a session.
 | `GET /health` | Health check | Outside `/api/v1`, no session |
 | `POST /auth/register` | Create an account and sign in | `201`. Password 10 to 128 characters. Emails are stored lowercase |
 | `POST /auth/login` | Sign in | |
-| `POST /auth/google` | Sign in or register with a Google ID token | Body: `{"credential": "..."}`. Returns `404` when `GOOGLE_CLIENT_ID` is unset; shares the `POST /auth/login` IP rate limit |
+| `POST /auth/google` | Sign in or register with a Google ID token | Body: `{"credential": "..."}`. Returns `404` when `GOOGLE_CLIENT_ID` is unset; shares the `POST /auth/login` IP rate limit. Finds the account by Google ID (`sub`) first, then by verified email. The first Google sign-in to a password account links it, replaces the password with a random one and signs out every other session; an email already linked to a different Google account gets `401` |
 | `POST /auth/logout` | Sign out | `204` |
 | `GET /auth/me` | Current user | |
 | `PATCH /auth/me` | Edit name or email | |

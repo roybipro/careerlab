@@ -60,31 +60,58 @@ def verify_google_credential(credential: str) -> dict[str, Any]:
         )
     except (jwt.PyJWTError, jwt.PyJWKClientError):
         raise AppError(401, "unauthorized", "Google sign-in failed") from None
-    if claims.get("email_verified") is not True or not claims.get("email"):
+    if claims.get("email_verified") is not True or not claims.get("email") or not claims.get("sub"):
         raise AppError(401, "unauthorized", "Google sign-in failed")
     return claims
 
 
+def _google_failed() -> AppError:
+    return AppError(401, "unauthorized", "Google sign-in failed")
+
+
+def _get_user_by_google_sub(db: Session, sub: str) -> User | None:
+    return db.scalar(select(User).where(User.google_sub == sub))
+
+
 def google_login(db: Session, credential: str) -> User:
     claims = verify_google_credential(credential)
+    sub = str(claims["sub"])
     email = str(claims["email"]).lower()
-    # A verified Google email signs in to the account already registered with it.
-    user = get_user_by_email(db, email)
+
+    user = _get_user_by_google_sub(db, sub)
     if user is not None:
         return user
-    full_name = (str(claims.get("name") or "").strip() or email.split("@")[0])[:120]
-    # Random unusable password: the account signs in with Google until the user sets one.
-    user = User(
-        full_name=full_name, email=email, password_hash=hash_password(secrets.token_urlsafe(32))
-    )
-    db.add(user)
+
+    user = get_user_by_email(db, email)
+    if user is not None:
+        if user.google_sub is not None:
+            # The email is linked to a different Google account already.
+            raise _google_failed()
+        # First Google sign-in to an account registered with a password. Registration does
+        # not verify emails, so whoever set that password may not own the address (a
+        # pre-registered account). Google has verified it: the Google owner keeps the account,
+        # the old password stops working and every existing session is signed out.
+        user.google_sub = sub
+        user.password_hash = hash_password(secrets.token_urlsafe(32))
+        user.token_version += 1
+    else:
+        full_name = (str(claims.get("name") or "").strip() or email.split("@")[0])[:120]
+        # Random unusable password: the account signs in with Google.
+        user = User(
+            full_name=full_name,
+            email=email,
+            google_sub=sub,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
     try:
         db.commit()
     except IntegrityError:
+        # A concurrent sign-in linked or created the same account first.
         db.rollback()
-        existing = get_user_by_email(db, email)
+        existing = _get_user_by_google_sub(db, sub)
         if existing is None:
-            raise
+            raise _google_failed() from None
         return existing
     return user
 
@@ -156,7 +183,8 @@ def delete_account(
             raise _delete_refused(
                 "google_credential", "Google confirmation failed", "google_failed"
             ) from None
-        if str(claims["email"]).lower() != user.email.lower():
+        linked_elsewhere = user.google_sub is not None and claims.get("sub") != user.google_sub
+        if linked_elsewhere or str(claims["email"]).lower() != user.email.lower():
             raise _delete_refused(
                 "google_credential",
                 "That Google account is not the one signed in here",

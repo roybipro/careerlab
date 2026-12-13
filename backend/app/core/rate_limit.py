@@ -72,13 +72,23 @@ def reset_all_limiters() -> None:
 def client_ip(request: Request) -> str:
     """The limiter key for a request: the forwarded client IP when trusted, else the socket's.
 
-    A forwarded entry counts only if it parses as an IP address, so arbitrary strings
-    cannot be used as limiter keys.
+    X-Forwarded-For lists the client first and each proxy appends the address it received
+    the request from, so only entries added by our own proxies can be trusted. With
+    TRUSTED_PROXY_HOPS = N the Nth entry from the right is used: a client can prepend
+    anything, but cannot change what the proxies append. A forwarded entry counts only if it
+    parses as an IP address, so arbitrary strings cannot be used as limiter keys.
     """
-    if get_settings().TRUST_PROXY:
-        first = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        try:
-            return str(ipaddress.ip_address(first))
-        except ValueError:
-            pass
+    settings = get_settings()
+    if settings.TRUST_PROXY:
+        entries = [
+            e.strip() for e in request.headers.get("x-forwarded-for", "").split(",") if e.strip()
+        ]
+        hops = settings.TRUSTED_PROXY_HOPS
+        if entries:
+            # Fewer entries than proxies: the request skipped one; the leftmost is the best guess.
+            candidate = entries[-hops] if 0 < hops <= len(entries) else entries[0]
+            try:
+                return str(ipaddress.ip_address(candidate))
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"

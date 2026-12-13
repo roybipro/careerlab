@@ -222,6 +222,10 @@ Replace `WEB` with your Vercel URL and `API` with your Render URL.
   The second network should start again at `401`. If it also gets `429` straight away, every
   visitor shares one limit: the API is seeing the proxy's address, so check `TRUST_PROXY` is
   `true` on Render and report it.
+  The default (`TRUSTED_PROXY_HOPS=0`) reads the first entry, which a visitor calling the Render
+  address directly can fill in. To close that, find how many entries Render and Vercel append
+  (log one request's `X-Forwarded-For`) and set `TRUSTED_PROXY_HOPS` to the position of the real
+  client counted from the right, then repeat this check.
 - [ ] **Swagger login and a mutation on the Render host.** Open `https://API/docs` (the Render
   address, not the Vercel one). Run `POST /api/v1/auth/login` with **Try it out** and your
   throwaway account, then `POST /api/v1/jobs` with a body such as

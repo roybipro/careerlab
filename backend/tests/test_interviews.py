@@ -752,3 +752,15 @@ def test_migration_0011_downgrade_cleans_research_rounds_and_upgrades_back(ana, 
         command.upgrade(config, "head")
     cols_after = {c["name"] for c in inspect(engine).get_columns("job_interviews")}
     assert "research_id" in cols_after
+
+
+def test_interview_writes_are_rate_limited_per_user(ana, second_client):
+    job = make_job(ana)
+    for i in range(60):
+        assert ana.post(rounds(job["id"]), json={"title": f"R{i}"}).status_code in (201, 422), i
+    limited = ana.post(rounds(job["id"]), json={"title": "one too many"})
+    assert limited.status_code == 429
+    # Reads still work, and other users are not affected.
+    assert ana.get(rounds(job["id"])).status_code == 200
+    other = make_job(second_client)
+    assert second_client.post(rounds(other["id"]), json={"title": "R"}).status_code == 201

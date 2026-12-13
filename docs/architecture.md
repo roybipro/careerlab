@@ -84,8 +84,11 @@ sequenceDiagram
 - Login sets `careerlab_session`, a signed JWT (HS256) in an `HttpOnly`, `SameSite=Lax` cookie
   that expires after 7 days. It is `Secure` when `COOKIE_SECURE=true`.
 - When `GOOGLE_CLIENT_ID` is configured, `POST /auth/google` verifies Google ID tokens against
-  Google's JWKS and signs in (or creates) the account by verified email, setting the same session
-  cookie.
+  Google's JWKS and signs in (or creates) the account, setting the same session cookie. The
+  account is found by Google's account ID (`users.google_sub`) first, then by verified email.
+  Registration does not verify emails, so the first Google sign-in to a password account treats
+  Google as the proof of ownership: it links the account, replaces the password with a random one
+  and increments `token_version`, so whoever registered the address first loses access.
 - The token carries the user's `token_version`. Changing the password increments it, which signs
   out every other device.
 - `POST`, `PUT`, `PATCH` and `DELETE` need the header `X-Requested-With: CareerLab`, otherwise
@@ -96,8 +99,8 @@ sequenceDiagram
   `POST /internal/digests` requires `Authorization: Bearer <CRON_SECRET>`.
 - Account deletion (`POST /auth/delete-account`) requires confirming the account's email address
   and re-authenticating (the password, or a fresh Google sign-in for Google accounts), then removes the `users` row (cascading across all user-owned tables) and clears the session cookie.
-- The login, Google sign-in, register, password-change, account deletion, `.ics` feed and export
-  endpoints (`GET /account/export` and `GET /account/export/{dataset}.csv`) are rate limited in
+- The login, Google sign-in, register, password-change, account deletion, `.ics` feed (including
+  per-IP misses), interview round writes and export endpoints (`GET /account/export` and `GET /account/export/{dataset}.csv`) are rate limited in
   memory. See [api.md](api.md).
 
 ## Frontend
