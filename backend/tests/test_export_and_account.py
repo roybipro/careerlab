@@ -676,3 +676,24 @@ def test_delete_account_google_user_reconfirms_with_google(client: TestClient) -
         res = client.post(url, json={"confirm_email": "oauth@x.com", "google_credential": "t"})
     assert res.status_code == 204
     assert client.get(f"{API}/auth/me").status_code == 401
+
+
+def test_delete_account_google_user_after_email_change(client: TestClient) -> None:
+    _google_user(client)
+    res = client.patch(f"{API}/auth/me", json={"email": "new-email@x.com"})
+    assert res.status_code == 200
+
+    url = f"{API}/auth/delete-account"
+    # A different Google account claiming the new email is still refused.
+    impostor = {"email": "new-email@x.com", "email_verified": True, "sub": "sub-other"}
+    with patch("app.modules.auth.service.verify_google_credential", return_value=impostor):
+        res = client.post(url, json={"confirm_email": "new-email@x.com", "google_credential": "t"})
+    assert res.status_code == 422
+    assert res.json()["error"]["details"][0]["type"] == "google_mismatch"
+
+    # The linked Google account (matching sub, even with old Google email) succeeds.
+    mine = {"email": "oauth@x.com", "email_verified": True, "sub": "sub-oauth"}
+    with patch("app.modules.auth.service.verify_google_credential", return_value=mine):
+        res = client.post(url, json={"confirm_email": "new-email@x.com", "google_credential": "t"})
+    assert res.status_code == 204
+    assert client.get(f"{API}/auth/me").status_code == 401

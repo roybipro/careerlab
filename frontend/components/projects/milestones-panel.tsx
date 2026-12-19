@@ -211,6 +211,7 @@ export function MilestonesPanel({ projectId, stage }: { projectId: string; stage
   });
 
   function submitAdd() {
+    if (add.isPending) return;
     const problem = validateTitle(title);
     if (problem) return setFormError(problem);
     setFormError(null);

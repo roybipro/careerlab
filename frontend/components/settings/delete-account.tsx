@@ -60,7 +60,7 @@ export function DeleteAccount() {
     async (credential: string) => {
       setFormError(null);
       if (!(await trigger("confirm_email"))) return;
-      mutate({ confirm_email: getValues("confirm_email"), google_credential: credential });
+      mutate({ confirm_email: getValues("confirm_email").trim(), google_credential: credential });
     },
     [getValues, mutate, trigger],
   );

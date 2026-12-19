@@ -42,6 +42,7 @@ function InterviewRow({
   const queryKey = keys.entityInterviews(entityType, entityId);
   const mutationKey = [...queryKey, "thank-you"] as const;
   const counter = useRef(0);
+  const rollbackRef = useRef<boolean | undefined>(undefined);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
 
   const thankYou = useMutation({
@@ -49,20 +50,27 @@ function InterviewRow({
     mutationFn: (value: boolean) => api<Interview>(`${basePath}/${interview.id}`, { method: "PATCH", body: { thank_you_sent: value } }),
     onMutate: async (value) => {
       const seq = ++counter.current;
+      if (rollbackRef.current === undefined) {
+        rollbackRef.current = client.getQueryData<Interview[]>(queryKey)?.find((i) => i.id === interview.id)?.thank_you_sent ?? interview.thank_you_sent;
+      }
       await client.cancelQueries({ queryKey });
-      const previous = client.getQueryData<Interview[]>(queryKey)?.find((i) => i.id === interview.id)?.thank_you_sent ?? interview.thank_you_sent;
       client.setQueryData<Interview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: value } : i)));
-      return { previous, seq };
+      return { seq };
+    },
+    onSuccess: (data) => {
+      rollbackRef.current = data.thank_you_sent;
     },
     onError: (e, _value, context) => {
       if (counter.current === context?.seq && context !== undefined) {
-        client.setQueryData<Interview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: context.previous } : i)));
+        const revertTo = rollbackRef.current ?? interview.thank_you_sent;
+        client.setQueryData<Interview[]>(queryKey, (old) => old?.map((i) => (i.id === interview.id ? { ...i, thank_you_sent: revertTo } : i)));
         setOptimistic(null);
       }
       toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`);
     },
     onSettled: async (_data, _error, _value, context) => {
       if (client.isMutating({ mutationKey }) > 1) return;
+      rollbackRef.current = undefined;
       await Promise.all([
         client.invalidateQueries({ queryKey }),
         client.invalidateQueries({ queryKey: keys.interviews }),

@@ -183,8 +183,11 @@ def delete_account(
             raise _delete_refused(
                 "google_credential", "Google confirmation failed", "google_failed"
             ) from None
-        linked_elsewhere = user.google_sub is not None and claims.get("sub") != user.google_sub
-        if linked_elsewhere or str(claims["email"]).lower() != user.email.lower():
+        if user.google_sub is not None:
+            mismatch = claims.get("sub") != user.google_sub
+        else:
+            mismatch = str(claims["email"]).lower() != user.email.lower()
+        if mismatch:
             raise _delete_refused(
                 "google_credential",
                 "That Google account is not the one signed in here",

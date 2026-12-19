@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DataState, EmptyState } from "@/components/data-state";
 import { NudgesCard } from "@/components/nudges-card";
 import { ActivityIcon, describeActivity } from "@/components/entity/activity-timeline";
@@ -523,10 +523,13 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+const emptySubscribe = () => () => {};
+
 export default function DashboardPage() {
   const user = useCurrentUser();
   const setAdding = useQuickCreate();
   const isDesktop = useMediaQuery("(min-width: 64rem)", true);
+  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const sections: Record<(typeof DESKTOP_ORDER)[number], ReactNode> = {
     pipelines: <Pipelines />,
     overdue: <OverdueItems />,
@@ -539,7 +542,11 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={user.data ? `Welcome, ${user.data.full_name.split(" ")[0]}` : "Welcome"}
-        eyebrow={`${greeting()} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`}
+        eyebrow={
+          hydrated
+            ? `${greeting()} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`
+            : "\u00a0"
+        }
         description="Here is where your applications stand today."
         // Five quick actions: they sit under the title until the screen is wide enough for one row.
         wideActions
