@@ -28,6 +28,7 @@ export function EmailDigest() {
   const notice = NOTICE[useSearchParams().get("email") ?? ""];
   const query = useQuery({ queryKey: KEY, queryFn: () => api<EmailSettings>(ENDPOINT) });
   const counter = useRef(0);
+  const rollbackRef = useRef<EmailSettings | undefined>(undefined);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
 
   // The switch moves synchronously on click and syncs cache; a failed save rolls it back without disabling keyboard focus.
@@ -36,12 +37,16 @@ export function EmailDigest() {
     mutationFn: (enabled: boolean) => api<EmailSettings>(ENDPOINT, { method: "PUT", body: { enabled } }),
     onMutate: async (enabled) => {
       const seq = ++counter.current;
+      if (rollbackRef.current === undefined) {
+        rollbackRef.current = client.getQueryData<EmailSettings>(KEY);
+      }
       await client.cancelQueries({ queryKey: KEY });
-      const previous = client.getQueryData<EmailSettings>(KEY);
-      if (previous) client.setQueryData<EmailSettings>(KEY, { ...previous, enabled });
-      return { previous, seq };
+      const current = client.getQueryData<EmailSettings>(KEY);
+      if (current) client.setQueryData<EmailSettings>(KEY, { ...current, enabled });
+      return { seq };
     },
     onSuccess: (data, _enabled, context) => {
+      rollbackRef.current = data;
       if (counter.current === context?.seq) {
         client.setQueryData(KEY, data);
         setOptimistic(null);
@@ -50,13 +55,14 @@ export function EmailDigest() {
     },
     onError: (e, _enabled, context) => {
       if (counter.current === context?.seq) {
-        if (context?.previous) client.setQueryData(KEY, context.previous);
+        if (rollbackRef.current) client.setQueryData(KEY, rollbackRef.current);
         setOptimistic(null);
       }
       toast.error(`Could not save. ${e instanceof ApiError ? e.message : "Something went wrong."}`);
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: MUTATION_KEY }) > 1) return;
+      rollbackRef.current = undefined;
       return client.invalidateQueries({ queryKey: KEY });
     },
   });
